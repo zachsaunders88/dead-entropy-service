@@ -1,0 +1,261 @@
+# src/dead/server.py
+"""
+DEAD HTTP service.
+
+/health is 200 'healthy' or 503 'degraded' with reasons (reseeder_dead,
+reseed_stale); an ephemeral epoch secret is a warning, not a 503. Every
+/entropy, /entropy_int, /epoch_key and /epoch_keys response also carries
+`dead_health`, so a controller learns DEAD is degraded on its next call
+without polling /health. Degraded DEAD keeps serving: outputs take fresh OS
+bytes on every call, so a stopped reseeder is a governance failure to signal,
+not an entropy failure to refuse service over.
+
+DEAD_TEST_KILL_RESEEDER_AFTER=n (tests only) makes every reseed after the
+n-th raise, to exercise the reseeder failure path end to end.
+"""
+
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+import base64
+from threading import Lock
+from typing import Optional
+import logging
+import os
+import time
+import secrets
+
+from .emn import EntropyMixingNetwork
+from .epoch import EpochKeyService, HashChainKeySchedule, HMACKeySchedule
+from .leases import LaneLeaseTable, LeaseError
+from .reseeder import Reseeder
+
+logger = logging.getLogger("dead.server")
+
+app = FastAPI(title="DEAD Entropy Service")
+
+# Global state
+emn = EntropyMixingNetwork()
+
+def _emn_bytes(n: int, context: Optional[str] = None) -> bytes:
+    """Generate n bytes from EMN by concatenating 32-byte blocks from next()."""
+    chunks = []
+    remaining = n
+    ctx_bytes = context.encode('utf-8') if context else None
+    
+    while remaining > 0:
+        block = emn.next(context=ctx_bytes)  # returns 32 bytes
+        if len(block) == 0:
+            raise RuntimeError("EMN.next() returned empty block")
+        take = min(len(block), remaining)
+        chunks.append(block[:take])
+        remaining -= take
+    return b"".join(chunks)
+
+# The EMN locks its own state; this only keeps a multi-block response contiguous.
+lock = Lock()
+
+# Reseeder running in background
+reseeder = Reseeder(
+    emn,
+    periodic_seconds=0.10,    # 100 ms
+    jitter_frac=0.20,
+    deterministic_for_tests=False
+)
+if os.environ.get("DEAD_TEST_KILL_RESEEDER_AFTER"):
+    _kill_after = int(os.environ["DEAD_TEST_KILL_RESEEDER_AFTER"])
+    _real_reseed = reseeder.reseed_event
+
+    def _failing_reseed(event_name, entropy=None):
+        if reseeder.reseed_count >= _kill_after:
+            raise RuntimeError("reseed failure injected by DEAD_TEST_KILL_RESEEDER_AFTER")
+        _real_reseed(event_name, entropy)
+    reseeder.reseed_event = _failing_reseed
+
+reseeder.start_periodic()
+
+start_ts = time.time()
+
+
+def dead_health(reseeder, epoch_service, now: float) -> dict:
+    """DEAD's own governance health: is the refresh policy still running?"""
+    reasons, warnings = [], []
+    if not reseeder.alive:
+        reasons.append("reseeder_dead")
+    if reseeder.stale(now):
+        reasons.append("reseed_stale")
+    if epoch_service is not None and epoch_service.secret_source == "ephemeral":
+        warnings.append("secret_ephemeral")
+    return dict(status="degraded" if reasons else "healthy", reasons=reasons, warnings=warnings,
+                reseed_age_s=reseeder.reseed_age(now), reseeder_restarts=reseeder.restarts,
+                last_error=reseeder.last_error)
+
+
+def _health_status() -> str:
+    return dead_health(reseeder, epoch_service, time.time())["status"]
+
+
+@app.get("/health")
+def health():
+    body = dead_health(reseeder, epoch_service, time.time())
+    return JSONResponse(body, status_code=200 if body["status"] == "healthy" else 503)
+
+
+@app.get("/status")
+def status():
+    """Reseed counters. Kept for compatibility; /health is the liveness check."""
+    now = time.time()
+    return {
+        "status": "ok",
+        "uptime_s": now - start_ts,
+        "reseed_count": getattr(reseeder, "reseed_count", None),
+        "last_reseed_ts": getattr(reseeder, "last_reseed_ts", None),
+        "reseeder_alive": reseeder.alive,
+        "reseed_age_s": reseeder.reseed_age(now),
+        "secret_id": epoch_service.secret_id,
+        "secret_source": epoch_service.secret_source,
+    }
+
+
+@app.get("/entropy")
+def get_entropy(n: int = 32, context: Optional[str] = None):
+    """Return n bytes of entropy, base64 encoded."""
+    if n <= 0:
+        return JSONResponse({"error": "n must be positive"}, status_code=400)
+
+    with lock:
+        try:
+            raw = _emn_bytes(n, context=context)
+        except Exception as e:
+            return JSONResponse({"error": str(e)}, status_code=500)
+
+    encoded = base64.b64encode(raw).decode()
+    return JSONResponse({"data": encoded, "n": n, "dead_health": _health_status()})
+
+
+@app.get("/entropy_int")
+def get_entropy_int(bits: int = 64, context: Optional[str] = None):
+    """Return an integer with the requested number of random bits."""
+    if bits <= 0:
+        return JSONResponse({"error": "bits must be positive"}, status_code=400)
+
+    nbytes = (bits + 7) // 8
+    with lock:
+        try:
+            raw = _emn_bytes(nbytes, context=context)
+        except Exception as e:
+            return JSONResponse({"error": str(e)}, status_code=500)
+
+    val = int.from_bytes(raw, "big") & ((1 << bits) - 1)
+    return JSONResponse({"value": str(val), "bits": bits, "dead_health": _health_status()})
+
+def _build_epoch_service() -> EpochKeyService:
+    """
+    Epoch-key configuration (DEAD v2.0), read from the environment so that
+    several instances can be started with identical settings:
+
+      DEAD_EPOCH_SECRET     hex, >= 16 bytes. Instances sharing it serve the same
+                            keys. If unset, a random secret is drawn, which is
+                            correct for a single instance only.
+      DEAD_EPOCH_SCHEDULE   'hmac' (default) or 'chain'. See epoch.py: the chain
+                            hides no more than hmac, and every v2.0 result was
+                            produced with hmac keys.
+      DEAD_EPOCH_LENGTH_S   epoch length in seconds (default 30, as in v1.1).
+    """
+    secret_hex = os.environ.get("DEAD_EPOCH_SECRET")
+    if secret_hex:
+        secret = bytes.fromhex(secret_hex)
+        source = "configured"
+    else:
+        secret = secrets.token_bytes(32)
+        source = "ephemeral"
+        logger.warning("DEAD_EPOCH_SECRET unset: epoch keys are local to this instance")
+    schedule_name = os.environ.get("DEAD_EPOCH_SCHEDULE", "hmac")
+    if schedule_name == "chain":
+        schedule = HashChainKeySchedule(secret)
+    elif schedule_name == "hmac":
+        schedule = HMACKeySchedule(secret)
+    else:
+        raise ValueError(f"Unknown DEAD_EPOCH_SCHEDULE {schedule_name!r}")
+    length = float(os.environ.get("DEAD_EPOCH_LENGTH_S", "30"))
+    return EpochKeyService(schedule, epoch_length_s=length, secret_source=source)
+
+
+epoch_service = _build_epoch_service()
+
+
+@app.get("/epoch_key")
+def get_epoch_key(scope: str = "global", epoch: Optional[int] = None):
+    """
+    Key for a clock-aligned epoch (the current one if `epoch` is omitted).
+    Every instance with the same secret returns the same key for the same
+    (scope, epoch). Epochs that have not started are refused.
+    """
+    try:
+        return JSONResponse(dict(epoch_service.key(scope, epoch, time.time()),
+                                 dead_health=_health_status()))
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.get("/epoch_keys")
+def get_epoch_keys(scope: str, start: int, end: int):
+    """Keys for epochs start..end inclusive, for partition replay."""
+    try:
+        return JSONResponse(dict(epoch_service.keys_body(scope, start, end, time.time()),
+                                 dead_health=_health_status()))
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+# Lane leases (DEAD v2.0). DEAD_LEASE_TTL_S is how long a lease lasts without
+# renewal; DEAD_LEASE_STALE_S is how long a lapsed holder's hosts may still be
+# answering on their addresses (DNS TTL, open flows) plus the holder's reaction
+# time. This table is per-instance: run one lease authority per scope.
+lease_table = LaneLeaseTable(
+    ttl_s=float(os.environ.get("DEAD_LEASE_TTL_S", "90")),
+    stale_s=float(os.environ.get("DEAD_LEASE_STALE_S", "10")),
+)
+
+
+def _lease_call(fn, *args, **kwargs):
+    try:
+        return JSONResponse(fn(*args, time.time(), **kwargs))
+    except LeaseError as e:
+        return JSONResponse({"error": str(e), "reason": e.reason}, status_code=409)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.post("/lane_lease")
+def lane_lease_acquire(scope: str, lanes: int, fp: Optional[str] = None):
+    """
+    Lease any free lane of `scope`; the response says when it is safe to use.
+    `fp` is the replica's coordination fingerprint; one that differs from the
+    current holders' is refused (reason 'mismatch').
+    """
+    return _lease_call(lease_table.acquire, scope, lanes, fp=fp)
+
+
+@app.post("/lane_lease/renew")
+def lane_lease_renew(scope: str, lane: int, token: str, counter: int, fp: Optional[str] = None):
+    """Extend a lease. A counter not above the last one seen revokes it (clone)."""
+    return _lease_call(lease_table.renew, scope, lane, token, counter, fp=fp)
+
+
+@app.post("/lane_lease/release")
+def lane_lease_release(scope: str, lane: int, token: str, counter: int):
+    """Give a lane back after withdrawing every host in it."""
+    return _lease_call(lease_table.release, scope, lane, token, counter)
+
+
+def serve_forever(host="127.0.0.1", port=8000):
+    """Entry point that runs the DEAD service."""
+    import uvicorn
+
+    uvicorn.run(
+        "dead.server:app",
+        host=host,
+        port=port,
+        reload=False,
+        workers=1,
+    )
