@@ -20,7 +20,7 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-from controller.app import build_vip_pool, default_quarantine_s
+from examples.ofrhm.app import build_vip_pool, default_quarantine_s
 from dead.service.epochs import (
     EpochKeyService, HashChainKeySchedule, HMACKeySchedule, chain_step, epoch_index,
 )

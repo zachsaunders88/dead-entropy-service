@@ -42,7 +42,7 @@ import time
 import pytest
 import requests
 
-from controller.app import build_vip_pool
+from examples.ofrhm.app import build_vip_pool
 from dead.service.emn import EntropyMixingNetwork
 from dead.service.leases import LaneLeaseTable, LeaseError
 from dead.service.reseeder import Reseeder

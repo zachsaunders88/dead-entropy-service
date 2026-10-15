@@ -4,10 +4,10 @@ import time
 from flask import Flask, request, jsonify
 from typing import List
 
-from common.config import load_config, AppConfig
+from examples.ofrhm.config import load_config, AppConfig
 from dead._log import setup_logger
 from dead.coord.pool import HostRecord, VIPPool
-from controller.logic import ControllerLogic
+from examples.ofrhm.logic import ControllerLogic
 from dead.coord.scheduler import MAX_POLL_GAP_S, MutationScheduler
 from dead.client.health import DeadHealth
 from dead.client.lease import LaneLease

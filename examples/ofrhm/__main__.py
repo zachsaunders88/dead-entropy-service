@@ -1,5 +1,5 @@
 import argparse
-import controller.app as controller_app
+import examples.ofrhm.app as controller_app
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
