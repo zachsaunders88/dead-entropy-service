@@ -4,7 +4,7 @@ from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
 
 from dead.coord.pool import HostRecord, VIPPool
-from dead._log import setup_logger
+from examples.ofrhm.logger import setup_logger
 
 logger = setup_logger("controller_logic")
 

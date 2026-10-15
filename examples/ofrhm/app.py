@@ -5,7 +5,7 @@ from flask import Flask, request, jsonify
 from typing import List
 
 from examples.ofrhm.config import load_config, AppConfig
-from dead._log import setup_logger
+from examples.ofrhm.logger import setup_logger
 from dead.coord.pool import HostRecord, VIPPool
 from examples.ofrhm.logic import ControllerLogic
 from dead.coord.scheduler import MAX_POLL_GAP_S, MutationScheduler
@@ -14,6 +14,8 @@ from dead.client.lease import LaneLease
 
 app = Flask(__name__)
 logger = setup_logger("controller_app")
+# library logs plainly now, keep the scheduler on json stdout like before
+setup_logger("mutation_scheduler")
 
 # Globals
 logic: ControllerLogic = None

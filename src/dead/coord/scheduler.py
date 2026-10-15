@@ -3,9 +3,8 @@ import threading
 import logging
 from typing import Callable, Dict, List, Optional
 from dead.coord.pool import HostRecord, VIPPool
-from dead._log import setup_logger
 
-logger = setup_logger("mutation_scheduler")
+logger = logging.getLogger("mutation_scheduler")
 
 # Longest gap between two polls: _loop sleeps get_jitter(1.0, 0.5), at most
 # 1.5 s, plus a margin for DEAD round trips during a poll. (Per-host mode
