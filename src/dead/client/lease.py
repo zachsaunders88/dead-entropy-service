@@ -1,5 +1,5 @@
 """
-Controller side of DEAD v2.0 lane leases (DEAD side: controller/dead/leases.py).
+Controller side of DEAD v2.0 lane leases (DEAD side: dead/service/leases.py).
 
 With leasing, a replica has no configured replica_id. It leases a lane of a
 fixed lane count from DEAD, renews it on every scheduler poll that falls due,

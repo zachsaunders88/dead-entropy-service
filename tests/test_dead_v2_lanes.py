@@ -1,5 +1,5 @@
 """
-DEAD v2.0: clock-aligned epoch keys (controller/dead/epoch.py) and drifting-lane
+DEAD v2.0: clock-aligned epoch keys (dead/service/epochs.py) and drifting-lane
 allocation (dead/coord/partition.py, VIPPool.configure_lanes).
 
 The central property is the one v1.1 lacks: replicas never select the same

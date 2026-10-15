@@ -46,9 +46,9 @@ from controller.app import build_vip_pool
 from dead.service.emn import EntropyMixingNetwork
 from dead.service.leases import LaneLeaseTable, LeaseError
 from dead.service.reseeder import Reseeder
-from controller.health import DeadHealth
-from controller.membership import LaneLease, LeaseConflict, LocalLeaseTransport
-from controller.mutation import MutationScheduler
+from dead.client.health import DeadHealth
+from dead.client.lease import LaneLease, LeaseConflict, LocalLeaseTransport
+from dead.coord.scheduler import MutationScheduler
 from dead.client.providers import DeadEntropyProvider
 from dead.coord.pool import HostRecord
 

@@ -3,7 +3,7 @@ import threading
 import logging
 from typing import Callable, Dict, List, Optional
 from dead.coord.pool import HostRecord, VIPPool
-from common.logger import setup_logger
+from dead._log import setup_logger
 
 logger = setup_logger("mutation_scheduler")
 
@@ -23,7 +23,7 @@ class MutationScheduler:
         self.hosts = hosts
         self.running = False
         self.thread = None
-        # DEAD v2.0 fail-loud design (controller/health.py): health records
+        # DEAD v2.0 fail-loud design (dead/client/health.py): health records
         # failures and withdrawals; lease is a membership.LaneLease when lanes
         # are leased; startup waits this long for DEAD before refusing to start.
         self.health = health

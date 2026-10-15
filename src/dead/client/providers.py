@@ -75,7 +75,7 @@ class DeadEntropyProvider(EntropyProvider):
         self.server_url = server_url.rstrip("/")
         import requests
         self.session = requests.Session()
-        # controller.health.DeadHealth; records fail-overs (S5 must be observable).
+        # dead.client.health.DeadHealth; records fail-overs (S5 must be observable).
         self.health = health
         # scope -> "schedule:secret_id" of the first epoch key seen, and DEAD's
         # epoch length. A later different source means DEAD's secret changed
@@ -209,7 +209,7 @@ class DeadEntropyProvider(EntropyProvider):
     # Lane leases (DEAD v2.0). LeaseConflict for refusals, RuntimeError when
     # DEAD cannot be reached.
     def _lease_post(self, path: str, params: dict) -> dict:
-        from controller.membership import LeaseConflict
+        from dead.client.lease import LeaseConflict
         try:
             resp = self.session.post(f"{self.server_url}{path}", params=params, timeout=2.0)
         except Exception as e:

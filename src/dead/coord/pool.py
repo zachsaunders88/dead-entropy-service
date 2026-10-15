@@ -105,7 +105,7 @@ class VIPPool:
         get_epoch_keys(scope, start, end), and either replica_id in
         0..fleet_size-1 (static lanes) or leased=True, in which case
         fleet_size is the scope's lane count and the lane is assigned later
-        by set_lane (controller/membership.py). Every replica in the fleet
+        by set_lane (dead/client/lease.py). Every replica in the fleet
         must use the same pool, fleet_size, epoch length, swaps_per_epoch and
         window_epochs, or their partitions will differ.
         swaps_per_epoch (mean transpositions per epoch, may be fractional)

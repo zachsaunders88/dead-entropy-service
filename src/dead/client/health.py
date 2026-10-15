@@ -7,7 +7,7 @@ DEAD:
   coordination   Epoch keys and lane leases have no local substitute, because
                  they must be shared. When DEAD is unreachable, allocation
                  stops, and hosts whose addresses can no longer be shown safe
-                 are withdrawn (mutation.py).
+                 are withdrawn (dead/coord/scheduler.py).
   local entropy  Scheduler jitter has an equal-quality local substitute, the OS
                  CSPRNG, so it fails over to `secrets`, never to `random`.
   restore        The S4c start offset runs when a clone may share the kernel

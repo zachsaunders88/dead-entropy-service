@@ -56,9 +56,9 @@ from typing import Dict, List, Optional
 
 from dead.service.epochs import HMACKeySchedule
 from dead.service.leases import LaneLeaseTable
-from controller.health import DeadHealth
-from controller.membership import LaneLease, LocalLeaseTransport
-from controller.mutation import WAKE_CAP_S, MutationScheduler
+from dead.client.health import DeadHealth
+from dead.client.lease import LaneLease, LocalLeaseTransport
+from dead.coord.scheduler import WAKE_CAP_S, MutationScheduler
 from dead.client.providers import EntropyProvider
 from dead.coord.pool import HostRecord, VIPPool
 
