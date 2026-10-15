@@ -23,18 +23,17 @@ class Reseeder:
     DEAD's /health reports both.
     """
 
-
     def __init__(
         self,
         emn: EntropyMixingNetwork,
         periodic_seconds: float | None = None,
-        use_os_entropy:bool=True,
+        use_os_entropy: bool = True,
         jitter_max_seconds: float | None = None,
         jitter_frac: float | None = None,
         min_interval_seconds: float = 0.1,
         deterministic_for_tests: bool = False,
         max_restarts: int = 1,
-        ):
+    ):
         """
         :param emn: EMN instance
         :param period_seconds: base period for periodic reseeding (wall-clock)
@@ -68,6 +67,7 @@ class Reseeder:
 
         if deterministic_for_tests:
             import random as _rand
+
             self._jitter_rng = _rand.Random(0xD0D0)
             self._secure_jitter = False
         else:
@@ -75,7 +75,7 @@ class Reseeder:
             self._secure_jitter = True
 
     def _sample_jitter(self) -> float:
-        """ Return a non-negative jitter in seconds."""
+        """Return a non-negative jitter in seconds."""
         if self.jitter_max_seconds is None and self.jitter_frac is None:
             return 0.0
         if self.jitter_frac is not None:
@@ -93,7 +93,7 @@ class Reseeder:
             micros = int(jitter_max * 1_000_000)
             if micros <= 0:
                 return 0.0
-            r = secrets.randbelow(micros+1) / 1_000_000
+            r = secrets.randbelow(micros + 1) / 1_000_000
             return r
         else:
             return self._jitter_rng.random() * jitter_max
@@ -108,8 +108,7 @@ class Reseeder:
 
     @property
     def alive(self) -> bool:
-        return (self._thread is not None and self._thread.is_alive()
-                and not self._stop_event.is_set())
+        return self._thread is not None and self._thread.is_alive() and not self._stop_event.is_set()
 
     def reseed_age(self, now: float) -> typing.Optional[float]:
         last = self.last_reseed_ts if self.last_reseed_ts is not None else self.started_ts
@@ -144,8 +143,9 @@ class Reseeder:
             except Exception as e:
                 self.last_error = repr(e)
                 self.last_error_ts = time.time()
-                logger.critical("Reseeder loop failed (restart %d of %d): %s",
-                                self.restarts, self.max_restarts, e, exc_info=True)
+                logger.critical(
+                    "Reseeder loop failed (restart %d of %d): %s", self.restarts, self.max_restarts, e, exc_info=True
+                )
                 if self.restarts >= self.max_restarts:
                     logger.critical("Reseeder stopped: EMN is no longer reseeded on schedule")
                     return
@@ -173,7 +173,7 @@ class Reseeder:
             slept = time.time() - loop_start
             self.observed_intervals.append(slept)
             if len(self.observed_intervals) > MAX_INTERVALS_KEPT:
-                del self.observed_intervals[:-MAX_INTERVALS_KEPT // 2]
+                del self.observed_intervals[: -MAX_INTERVALS_KEPT // 2]
             self.reseed_event("periodic")
 
     def reseed_event(self, event_name: str, entropy: bytes = None):

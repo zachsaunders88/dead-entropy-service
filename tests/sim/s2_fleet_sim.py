@@ -63,17 +63,17 @@ from dead.service.epochs import HMACKeySchedule
 from dead.service.leases import LaneLeaseTable
 
 SCOPE = "fleet-sim"
-SECONDS = 1 / 30                     # one controller second in interval units
+SECONDS = 1 / 30  # one controller second in interval units
 POLL_MIN, POLL_MAX = 1.0 * SECONDS, 1.5 * SECONDS
-POLL_GAP = 2.5 * SECONDS             # MAX_POLL_GAP_S, scaled
+POLL_GAP = 2.5 * SECONDS  # MAX_POLL_GAP_S, scaled
 SKEW = 0.5 * SECONDS
-QUARANTINE = 1.0 + POLL_GAP + 2 * SKEW         # shared poll (mutation_jitter=0)
-MUTATION_JITTER = 0.25               # R = I/4, the controller default
+QUARANTINE = 1.0 + POLL_GAP + 2 * SKEW  # shared poll (mutation_jitter=0)
+MUTATION_JITTER = 0.25  # R = I/4, the controller default
 WAKE_CAP = WAKE_CAP_S * SECONDS
-LEASE_TTL = 3.0                      # 90 s
-LEASE_STALE = 10 * SECONDS           # 10 s
-RESTORE_JUMP = 2 * SECONDS           # MutationScheduler restore_jump_s
-RESTORE_PAUSE = 2.0                  # wall-clock jump seen by a restored clone
+LEASE_TTL = 3.0  # 90 s
+LEASE_STALE = 10 * SECONDS  # 10 s
+RESTORE_JUMP = 2 * SECONDS  # MutationScheduler restore_jump_s
+RESTORE_PAUSE = 2.0  # wall-clock jump seen by a restored clone
 
 
 class SimProvider(EntropyProvider):
@@ -102,7 +102,7 @@ class SimProvider(EntropyProvider):
             return self.rng.random()
         h = hashlib.sha256(f"{self.state}|{self.rng.getrandbits(64)}|{context or ''}".encode()).digest()
         self.state = h[:16].hex()
-        return int.from_bytes(h[16:24], "big") / 2 ** 64
+        return int.from_bytes(h[16:24], "big") / 2**64
 
     def choice(self, seq, **kwargs):
         if not self.tagged:
@@ -123,19 +123,23 @@ class SimProvider(EntropyProvider):
 class SimReplica:
     def __init__(self, sim, name: str, seed: int, lane_index: Optional[int]):
         self.sim, self.name = sim, name
-        self.provider = SimProvider(sim.schedule, f"{seed}|{name}",
-                                    tagged=sim.dead_placement == "sidecar")
+        self.provider = SimProvider(sim.schedule, f"{seed}|{name}", tagged=sim.dead_placement == "sidecar")
         self.pool = VIPPool.from_candidates(
-            sim.pool, reuse_timeout_s=sim.T, entropy_provider=self.provider,
-            replica_id=None if lane_index is None else str(lane_index), coordination_scope=SCOPE)
-        self.pool.configure_lanes(sim.lanes, epoch_length_s=1.0, quarantine_s=sim.quarantine,
-                                  leased=lane_index is None)
+            sim.pool,
+            reuse_timeout_s=sim.T,
+            entropy_provider=self.provider,
+            replica_id=None if lane_index is None else str(lane_index),
+            coordination_scope=SCOPE,
+        )
+        self.pool.configure_lanes(sim.lanes, epoch_length_s=1.0, quarantine_s=sim.quarantine, leased=lane_index is None)
         self.health = DeadHealth()
         self.transport = LocalLeaseTransport(sim.table, clock=lambda: sim.now)
-        self.lease = (LaneLease(self.transport, self.pool, poll_gap_s=POLL_GAP, health=self.health)
-                      if lane_index is None else None)
-        self.hosts = [HostRecord(f"{name}h{j}", f"{name}-host-{j}", f"10.0.0.{j}", "s1", 1)
-                      for j in range(sim.m)]
+        self.lease = (
+            LaneLease(self.transport, self.pool, poll_gap_s=POLL_GAP, health=self.health)
+            if lane_index is None
+            else None
+        )
+        self.hosts = [HostRecord(f"{name}h{j}", f"{name}-host-{j}", f"10.0.0.{j}", "s1", 1) for j in range(sim.m)]
         self.mono_offset = 0.0
         self.mutation_times: List[List[float]] = [[] for _ in self.hosts]
         self._make_scheduler()
@@ -144,10 +148,16 @@ class SimReplica:
         self.started_at = sim.now
 
     def _make_scheduler(self):
-        self.scheduler = MutationScheduler(self.pool, self.hosts, health=self.health, lease=self.lease,
-                                           withdraw_unsafe=self.sim.withdraw, poll_gap_s=POLL_GAP,
-                                           mutation_jitter_s=self.sim.mutation_jitter or None,
-                                           restore_jump_s=RESTORE_JUMP)
+        self.scheduler = MutationScheduler(
+            self.pool,
+            self.hosts,
+            health=self.health,
+            lease=self.lease,
+            withdraw_unsafe=self.sim.withdraw,
+            poll_gap_s=POLL_GAP,
+            mutation_jitter_s=self.sim.mutation_jitter or None,
+            restore_jump_s=RESTORE_JUMP,
+        )
         if self.lease is not None and self.sim.restore_signal == "lease":
             self.lease.on_fork = lambda now, reason: self.scheduler.request_restore(reason)
 
@@ -175,8 +185,7 @@ class SimReplica:
             host.history[-1] = (vip, t - self.sim.rng.random())
 
     def poll(self, now):
-        self.scheduler.poll_once(now, mutate=lambda h: self._mutate(h, now),
-                                 mono=now + self.mono_offset)
+        self.scheduler.poll_once(now, mutate=lambda h: self._mutate(h, now), mono=now + self.mono_offset)
 
     def set_reachable(self, reachable: bool):
         self.provider.reachable = reachable
@@ -187,7 +196,7 @@ class SimReplica:
         twin.name = name
         twin.pool = copy.deepcopy(self.pool, memo={id(self.provider): None})
         if self.sim.dead_placement == "sidecar":
-            twin.provider = copy.deepcopy(self.provider)     # cloned EMN and kernel state
+            twin.provider = copy.deepcopy(self.provider)  # cloned EMN and kernel state
         else:
             twin.provider = SimProvider(self.sim.schedule, f"{seed}|{name}")
         twin.provider.reachable = self.provider.reachable
@@ -217,10 +226,19 @@ class SimReplica:
 
 
 class FleetSim:
-    def __init__(self, n: int, lanes: int, m: int = 1, T: float = 2, seed: int = 0,
-                 withdraw: bool = True, crash_hold: float = LEASE_STALE,
-                 dead_placement: str = "external", restore_signal: str = "none",
-                 mutation_jitter: float = MUTATION_JITTER):
+    def __init__(
+        self,
+        n: int,
+        lanes: int,
+        m: int = 1,
+        T: float = 2,
+        seed: int = 0,
+        withdraw: bool = True,
+        crash_hold: float = LEASE_STALE,
+        dead_placement: str = "external",
+        restore_signal: str = "none",
+        mutation_jitter: float = MUTATION_JITTER,
+    ):
         if not 1 <= n <= 249:
             raise ValueError("pool size must fit a /24 with five reservations")
         if dead_placement not in ("external", "sidecar"):
@@ -237,8 +255,9 @@ class FleetSim:
         self.seed = seed
         self.schedule = HMACKeySchedule(random.Random(f"secret|{seed}").randbytes(32))
         tokens = random.Random(f"tokens|{seed}")
-        self.table = LaneLeaseTable(ttl_s=LEASE_TTL, stale_s=LEASE_STALE,
-                                    token_source=lambda: tokens.randbytes(16).hex())
+        self.table = LaneLeaseTable(
+            ttl_s=LEASE_TTL, stale_s=LEASE_STALE, token_source=lambda: tokens.randbytes(16).hex()
+        )
         self.withdraw = withdraw
         self.crash_hold = crash_hold
         self.now = 0.0
@@ -320,7 +339,7 @@ class FleetSim:
                         unserved += span * sum(1 for h in replica.hosts if h.current_vip is None)
             last = self.now = t
             if next_event <= t:
-                events.pop(0)[1]()         # includes events at exactly `until`
+                events.pop(0)[1]()  # includes events at exactly `until`
                 continue
             if t >= until:
                 break

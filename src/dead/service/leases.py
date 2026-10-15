@@ -106,8 +106,10 @@ class LaneLeaseTable:
         if counter <= lease.counter:
             del state.leases[lane]
             state.safe_from[lane] = now + self.ttl_s + self.stale_s
-            raise LeaseError("forked", f"Lane {lane}: counter {counter} after {lease.counter}; "
-                                       f"two holders share this lease (snapshot clone)")
+            raise LeaseError(
+                "forked",
+                f"Lane {lane}: counter {counter} after {lease.counter}; two holders share this lease (snapshot clone)",
+            )
 
     def _check_fp(self, scope: str, state: _Scope, fp: Optional[str]):
         if fp is None:
@@ -117,8 +119,11 @@ class LaneLeaseTable:
         if state.fp is None:
             state.fp = fp
         elif fp != state.fp:
-            raise LeaseError("mismatch", f"Coordination fingerprint {fp} differs from {state.fp} "
-                                         f"held in {scope!r}: this replica would compute different lanes")
+            raise LeaseError(
+                "mismatch",
+                f"Coordination fingerprint {fp} differs from {state.fp} "
+                f"held in {scope!r}: this replica would compute different lanes",
+            )
 
     def acquire(self, scope: str, lanes: int, now: float, fp: Optional[str] = None) -> dict:
         with self._lock:
@@ -132,12 +137,18 @@ class LaneLeaseTable:
             lane = min(free, key=lambda l: (state.safe_from.get(l, float("-inf")), l))
             lease = _Lease(self.token_source(), 0, now + self.ttl_s)
             state.leases[lane] = lease
-            return dict(scope=scope, lane=lane, token=lease.token, counter=0, now=now,
-                        expires_at=lease.expires_at, ttl_s=self.ttl_s,
-                        usable_from=max(now, state.safe_from.get(lane, now)))
+            return dict(
+                scope=scope,
+                lane=lane,
+                token=lease.token,
+                counter=0,
+                now=now,
+                expires_at=lease.expires_at,
+                ttl_s=self.ttl_s,
+                usable_from=max(now, state.safe_from.get(lane, now)),
+            )
 
-    def renew(self, scope: str, lane: int, token: str, counter: int, now: float,
-              fp: Optional[str] = None) -> dict:
+    def renew(self, scope: str, lane: int, token: str, counter: int, now: float, fp: Optional[str] = None) -> dict:
         with self._lock:
             state = self._scope(scope)
             self._expire(state, now)
@@ -146,8 +157,7 @@ class LaneLeaseTable:
             self._check_counter(state, lane, lease, counter, now)
             lease.counter = counter
             lease.expires_at = now + self.ttl_s
-            return dict(scope=scope, lane=lane, counter=counter, now=now,
-                        expires_at=lease.expires_at, ttl_s=self.ttl_s)
+            return dict(scope=scope, lane=lane, counter=counter, now=now, expires_at=lease.expires_at, ttl_s=self.ttl_s)
 
     def release(self, scope: str, lane: int, token: str, counter: int, now: float) -> dict:
         with self._lock:
@@ -163,5 +173,6 @@ class LaneLeaseTable:
         with self._lock:
             state = self._scope(scope)
             self._expire(state, now)
-            return dict(scope=scope, lanes=state.lanes,
-                        leased={lane: lease.expires_at for lane, lease in state.leases.items()})
+            return dict(
+                scope=scope, lanes=state.lanes, leased={lane: lease.expires_at for lane, lease in state.leases.items()}
+            )

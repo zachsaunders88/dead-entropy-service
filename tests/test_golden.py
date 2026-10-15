@@ -52,8 +52,13 @@ def _keys():
 def _partition():
     sched = HMACKeySchedule(SECRET)
     pool = [f"10.0.9.{i}" for i in range(1, 21)]
-    part = DriftingLanePartition(pool, fleet_size=3, swaps_per_epoch=2.5, window_epochs=8,
-                                 keys_for=lambda a, b: [sched.key(SCOPE, e) for e in range(a, b + 1)])
+    part = DriftingLanePartition(
+        pool,
+        fleet_size=3,
+        swaps_per_epoch=2.5,
+        window_epochs=8,
+        keys_for=lambda a, b: [sched.key(SCOPE, e) for e in range(a, b + 1)],
+    )
     return dict(
         lanes={e: [part.lane(i, e) for i in range(3)] for e in range(100, 104)},
         arrivals=part.recent_arrivals(0, 103, 100),
@@ -64,11 +69,15 @@ def _pool():
     sched = HMACKeySchedule(SECRET)
     out = {}
     for r in range(3):
-        pool = VIPPool("10.0.2.0/26", reuse_timeout_s=2, entropy_provider=_Provider(sched, r),
-                       replica_id=str(r), coordination_scope=SCOPE)
+        pool = VIPPool(
+            "10.0.2.0/26",
+            reuse_timeout_s=2,
+            entropy_provider=_Provider(sched, r),
+            replica_id=str(r),
+            coordination_scope=SCOPE,
+        )
         pool.configure_lanes(fleet_size=3, epoch_length_s=1.0, quarantine_s=1.5, window_epochs=40)
-        hosts = [HostRecord(f"r{r}h{j}", f"host-{r}-{j}", f"10.0.0.{r * 10 + j + 1}", "s1", 1)
-                 for j in range(2)]
+        hosts = [HostRecord(f"r{r}h{j}", f"host-{r}-{j}", f"10.0.0.{r * 10 + j + 1}", "s1", 1) for j in range(2)]
         now = 1_000.0
         picks = []
         for h in hosts:
@@ -78,8 +87,9 @@ def _pool():
             now += 1.3
             for h in hosts:
                 picks.append(pool.choose_new_vip(h, now))
-        out[r] = dict(picks=picks, safe_until=[pool.safe_until(h) for h in hosts],
-                      fingerprint=pool.coordination_fingerprint(now))
+        out[r] = dict(
+            picks=picks, safe_until=[pool.safe_until(h) for h in hosts], fingerprint=pool.coordination_fingerprint(now)
+        )
     return out
 
 
@@ -96,11 +106,11 @@ def _leases():
 
     call(table.acquire, SCOPE, 3, 0.0, fp="fp1")
     call(table.acquire, SCOPE, 3, 0.1, fp="fp1")
-    call(table.acquire, SCOPE, 3, 0.2, fp="other")          # mismatch
+    call(table.acquire, SCOPE, 3, 0.2, fp="other")  # mismatch
     a = log[0]
     call(table.renew, SCOPE, a["lane"], a["token"], 1, 1.0, fp="fp1")
     call(table.renew, SCOPE, a["lane"], a["token"], 2, 2.0, fp="fp1")
-    call(table.renew, SCOPE, a["lane"], a["token"], 2, 2.1, fp="fp1")   # replayed counter, clone
+    call(table.renew, SCOPE, a["lane"], a["token"], 2, 2.1, fp="fp1")  # replayed counter, clone
     b = log[1]
     call(table.release, SCOPE, b["lane"], b["token"], 1, 2.5)
     call(table.acquire, SCOPE, 3, 2.6, fp="fp1")
@@ -110,18 +120,30 @@ def _leases():
 
 def _sim():
     out = {}
-    for placement, signal in [("external", "none"), ("sidecar", "lease"),
-                              ("sidecar", "hook"), ("external", "clock_jump")]:
+    for placement, signal in [
+        ("external", "none"),
+        ("sidecar", "lease"),
+        ("sidecar", "hook"),
+        ("external", "clock_jump"),
+    ]:
         sim = FleetSim(n=24, lanes=4, m=2, seed=7, dead_placement=placement, restore_signal=signal)
         for r in ("a", "b", "c"):
             sim.join(r)
-        acc = sim.run(6.0, events=[(2.0, lambda s=sim: s.clone("a", "a2")), (3.0, lambda s=sim: s.leave("b")),
-                                   (3.5, lambda s=sim: s.crash("c")), (4.0, lambda s=sim: s.join("d"))])
+        acc = sim.run(
+            6.0,
+            events=[
+                (2.0, lambda s=sim: s.clone("a", "a2")),
+                (3.0, lambda s=sim: s.leave("b")),
+                (3.5, lambda s=sim: s.crash("c")),
+                (4.0, lambda s=sim: s.join("d")),
+            ],
+        )
         out[f"{placement}/{signal}"] = dict(
             acc=acc,
-            replicas={n: dict(times=r.mutation_times, vips=[h.current_vip for h in r.hosts],
-                              health=r.health.snapshot())
-                      for n, r in sorted(sim.replicas.items())},
+            replicas={
+                n: dict(times=r.mutation_times, vips=[h.current_vip for h in r.hosts], health=r.health.snapshot())
+                for n, r in sorted(sim.replicas.items())
+            },
             lease_table=sim.table.snapshot("fleet-sim", sim.now),
         )
     return out

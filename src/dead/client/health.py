@@ -84,13 +84,15 @@ class DeadHealth:
     def snapshot(self, extra: Optional[dict] = None) -> dict:
         status = self.status
         with self._lock:
-            out = dict(status=status,
-                       failing_since=dict(self.failing_since),
-                       last_error=dict(self.last_error),
-                       failures=dict(self.failures),
-                       fallbacks=dict(self.fallbacks),
-                       withdrawn_hosts=dict(self.withdrawn),
-                       withdrawals=self.withdrawals)
+            out = dict(
+                status=status,
+                failing_since=dict(self.failing_since),
+                last_error=dict(self.last_error),
+                failures=dict(self.failures),
+                fallbacks=dict(self.fallbacks),
+                withdrawn_hosts=dict(self.withdrawn),
+                withdrawals=self.withdrawals,
+            )
         if extra:
             out.update(extra)
         return out

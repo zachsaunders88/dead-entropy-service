@@ -8,7 +8,7 @@ from dead.service.app import create_app
 def test_reseeder_runs_only_inside_the_lifespan():
     before = threading.active_count()
     app = create_app()
-    assert threading.active_count() == before      # building the app starts nothing
+    assert threading.active_count() == before  # building the app starts nothing
     with TestClient(app) as c:
         assert threading.active_count() > before
         r = c.get("/health")

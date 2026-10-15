@@ -61,7 +61,7 @@ from typing import Callable, Dict, List, Tuple
 
 from .stream import KeyedStream
 
-MAX_KEY_SPAN = 1024        # DEAD's /epoch_keys batch limit
+MAX_KEY_SPAN = 1024  # DEAD's /epoch_keys batch limit
 DRIFT_DOMAIN = b"dead-v2-drift|"
 
 
@@ -72,8 +72,14 @@ class DriftingLanePartition:
     `keys_for(start, end)` returns the epoch keys for start..end inclusive.
     """
 
-    def __init__(self, shared_pool: List[str], fleet_size: int, swaps_per_epoch: float,
-                 window_epochs: int, keys_for: Callable[[int, int], List[str]]):
+    def __init__(
+        self,
+        shared_pool: List[str],
+        fleet_size: int,
+        swaps_per_epoch: float,
+        window_epochs: int,
+        keys_for: Callable[[int, int], List[str]],
+    ):
         if not 1 <= fleet_size <= len(shared_pool):
             raise ValueError(f"fleet_size must be in 1..{len(shared_pool)}")
         if window_epochs < 1 or swaps_per_epoch < 0:

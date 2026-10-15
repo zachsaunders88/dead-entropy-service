@@ -56,6 +56,7 @@ class LocalLeaseTransport:
 
     def _call(self, fn, *args, **kwargs):
         from dead.service.leases import LeaseError
+
         if not self.reachable:
             raise RuntimeError("DEAD lease service unavailable (simulated)")
         try:
@@ -74,9 +75,16 @@ class LocalLeaseTransport:
 
 
 class LaneLease:
-    def __init__(self, transport, pool, renew_fraction: float = 1 / 3,
-                 poll_gap_s: float = 2.5, health=None, send_fingerprint: bool = True,
-                 on_fork: Optional[Callable[[float, str], None]] = None):
+    def __init__(
+        self,
+        transport,
+        pool,
+        renew_fraction: float = 1 / 3,
+        poll_gap_s: float = 2.5,
+        health=None,
+        send_fingerprint: bool = True,
+        on_fork: Optional[Callable[[float, str], None]] = None,
+    ):
         if pool.lanes is None or pool.lane_index is not None:
             raise ValueError("LaneLease needs a pool configured with configure_lanes(leased=True)")
         self.transport = transport
@@ -165,10 +173,9 @@ class LaneLease:
             return
         if now < self.next_renewal:
             return
-        self.counter += 1          # every attempt, so a lost response is never re-sent
+        self.counter += 1  # every attempt, so a lost response is never re-sent
         try:
-            grant = self.transport.lease_renew(self.scope, self.lane, self.token, self.counter,
-                                               fp=self._fp(now))
+            grant = self.transport.lease_renew(self.scope, self.lane, self.token, self.counter, fp=self._fp(now))
         except LeaseConflict as e:
             self._drop(hosts, now, f"lease {e.reason}")
             if self.on_fork is not None and e.reason in ("forked", "lost"):
@@ -199,5 +206,4 @@ class LaneLease:
         self.lane = self.token = None
 
     def snapshot(self) -> dict:
-        return dict(lane=self.lane, counter=self.counter, local_expiry=self.local_expiry,
-                    losses=self.losses)
+        return dict(lane=self.lane, counter=self.counter, local_expiry=self.local_expiry, losses=self.losses)

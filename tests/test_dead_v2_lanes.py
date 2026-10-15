@@ -35,7 +35,7 @@ from examples.ofrhm.app import build_vip_pool, default_quarantine_s
 
 SECRET = bytes(range(32))
 SCOPE = "test-v2"
-POOL_CIDR = "10.0.2.0/24"          # 254 addresses
+POOL_CIDR = "10.0.2.0/24"  # 254 addresses
 
 
 class _KeyProvider(EntropyProvider):
@@ -52,16 +52,34 @@ class _KeyProvider(EntropyProvider):
         return self.rng.choice(seq)
 
 
-def _fleet(k, *, cidr=POOL_CIDR, reuse_timeout_s=2, epoch_length_s=1.0, quarantine_s=1.5,
-           swaps_per_epoch=None, window_epochs=120, schedule=None):
+def _fleet(
+    k,
+    *,
+    cidr=POOL_CIDR,
+    reuse_timeout_s=2,
+    epoch_length_s=1.0,
+    quarantine_s=1.5,
+    swaps_per_epoch=None,
+    window_epochs=120,
+    schedule=None,
+):
     schedule = schedule or HMACKeySchedule(SECRET)
     pools = []
     for r in range(k):
-        pool = VIPPool(cidr, reuse_timeout_s=reuse_timeout_s,
-                       entropy_provider=_KeyProvider(schedule, seed=r),
-                       replica_id=str(r), coordination_scope=SCOPE)
-        pool.configure_lanes(fleet_size=k, epoch_length_s=epoch_length_s, quarantine_s=quarantine_s,
-                             swaps_per_epoch=swaps_per_epoch, window_epochs=window_epochs)
+        pool = VIPPool(
+            cidr,
+            reuse_timeout_s=reuse_timeout_s,
+            entropy_provider=_KeyProvider(schedule, seed=r),
+            replica_id=str(r),
+            coordination_scope=SCOPE,
+        )
+        pool.configure_lanes(
+            fleet_size=k,
+            epoch_length_s=epoch_length_s,
+            quarantine_s=quarantine_s,
+            swaps_per_epoch=swaps_per_epoch,
+            window_epochs=window_epochs,
+        )
         pools.append(pool)
     return pools
 
@@ -73,6 +91,7 @@ def _host(r, j=0):
 # ---------------------------------------------------------------------------
 # Epoch keys
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.parametrize("schedule_cls", [HMACKeySchedule, HashChainKeySchedule])
 def test_instances_sharing_a_secret_serve_identical_keys(schedule_cls):
@@ -97,7 +116,7 @@ def test_epochs_are_clock_aligned():
 
 def test_future_epochs_are_refused_beyond_the_skew_allowance():
     service = EpochKeyService(HMACKeySchedule(SECRET), epoch_length_s=30, max_future_skew_s=1.0)
-    service.key(SCOPE, 3, 89.5)            # epoch 3 starts at 90; within 1 s
+    service.key(SCOPE, 3, 89.5)  # epoch 3 starts at 90; within 1 s
     with pytest.raises(ValueError):
         service.key(SCOPE, 3, 88.5)
     with pytest.raises(ValueError):
@@ -116,6 +135,7 @@ def test_hash_chain_reveals_past_keys_but_not_future_ones():
 
 def test_default_schedule_is_hmac(monkeypatch):
     from dead.service.app import _build_epoch_service
+
     monkeypatch.delenv("DEAD_EPOCH_SCHEDULE", raising=False)
     monkeypatch.setenv("DEAD_EPOCH_SECRET", SECRET.hex())
     assert isinstance(_build_epoch_service().schedule, HMACKeySchedule)
@@ -135,11 +155,13 @@ def test_hmac_key_reveals_no_other_epoch():
 # Partition
 # ---------------------------------------------------------------------------
 
+
 def _partition(pool, k, swaps, window, schedule, calls=None):
     def keys_for(start, end):
         if calls is not None:
             calls.append((start, end))
         return [schedule.key(SCOPE, x) for x in range(start, end + 1)]
+
     return DriftingLanePartition(pool, k, swaps, window, keys_for=keys_for)
 
 
@@ -160,8 +182,10 @@ def test_partition_depends_only_on_the_window_of_keys():
     class _Tampered:
         def __init__(self, bad_epoch):
             self.bad = bad_epoch
+
         def key(self, scope, e):
             return "tampered" if e == self.bad else schedule.key(scope, e)
+
     base = running.lane_of(5_000)
     assert _partition(SHARED, 5, 8, 40, _Tampered(5_000 - 40)).lane_of(5_000) == base
     assert _partition(SHARED, 5, 8, 40, _Tampered(5_000 - 39)).lane_of(5_000) != base
@@ -198,6 +222,7 @@ def test_window_mixes_the_public_layout():
 def test_lane_derivation_does_not_use_stdlib_random(monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("stdlib random used for lane derivation")
+
     monkeypatch.setattr(random, "Random", forbidden)
     schedule = HMACKeySchedule(SECRET)
     partition = _partition(SHARED, 5, 3.5, 40, schedule)
@@ -205,7 +230,7 @@ def test_lane_derivation_does_not_use_stdlib_random(monkeypatch):
     partition.recent_arrivals(0, 2_000, 1_990)
 
 
-GOLDEN_POOL = [f"10.0.9.{i}" for i in range(1, 15)]           # 10.0.9.0/28
+GOLDEN_POOL = [f"10.0.9.{i}" for i in range(1, 15)]  # 10.0.9.0/28
 
 
 def test_lane_derivation_golden_vector():
@@ -214,8 +239,8 @@ def test_lane_derivation_golden_vector():
     schedule = HMACKeySchedule(b"\x01" * 32)
     assert schedule.key("golden", 7) == "ee2038146abaffbcbee546742a5a4b0f"
     partition = DriftingLanePartition(
-        GOLDEN_POOL, 3, 2.5, 8,
-        keys_for=lambda s, e: [schedule.key("golden", x) for x in range(s, e + 1)])
+        GOLDEN_POOL, 3, 2.5, 8, keys_for=lambda s, e: [schedule.key("golden", x) for x in range(s, e + 1)]
+    )
     lane_of = partition.lane_of(7)
     assert [len(partition._transpositions(e)) for e in range(8)] == [3, 3, 2, 2, 2, 3, 2, 2]
     assert partition._transpositions(7) == [(8, 1), (12, 0)]
@@ -227,13 +252,14 @@ def test_keyed_stream_is_unbiased():
     draws = Counter(stream.randbelow(9) for _ in range(90_000))
     chi2 = sum((c - 10_000) ** 2 / 10_000 for c in draws.values())
     assert len(draws) == 9
-    assert chi2 < 26.12                 # chi-square, 8 d.o.f., p = 0.001
+    assert chi2 < 26.12  # chi-square, 8 d.o.f., p = 0.001
     assert all(0.0 <= stream.uniform() < 1.0 for _ in range(1_000))
 
 
 # ---------------------------------------------------------------------------
 # Allocation
 # ---------------------------------------------------------------------------
+
 
 def test_picks_are_disjoint_under_adversarial_local_state():
     rng = random.Random(7)
@@ -277,6 +303,7 @@ def test_failed_mutation_keeps_the_current_address():
 
     def unavailable(scope, start, end):
         raise RuntimeError("DEAD epoch keys unavailable")
+
     provider.get_epoch_keys = unavailable
     with pytest.raises(RuntimeError):
         pool.choose_new_vip(host, 50.0 + 120.0)
@@ -297,8 +324,10 @@ def test_reuse_window_is_relaxed_before_any_hard_constraint():
 
 def test_configure_lanes_rejects_unsafe_settings():
     provider = _KeyProvider(HMACKeySchedule(SECRET), 0)
+
     def pool(replica_id="0", scope=SCOPE, prov=provider):
         return VIPPool(POOL_CIDR, entropy_provider=prov, replica_id=replica_id, coordination_scope=scope)
+
     with pytest.raises(ValueError):
         pool("5").configure_lanes(5, 30, 33)
     with pytest.raises(ValueError):
@@ -312,28 +341,39 @@ def test_configure_lanes_rejects_unsafe_settings():
     with pytest.raises(ValueError):
         pool().configure_lanes(5, 30, 33, window_epochs=1000)
     with pytest.raises(ValueError):
-        pool().configure_lanes(5, 30, 33, swaps_per_epoch=1, window_epochs=120)   # does not mix /24
+        pool().configure_lanes(5, 30, 33, swaps_per_epoch=1, window_epochs=120)  # does not mix /24
 
 
 def _vip_cfg(**overrides):
-    base = dict(pool_cidr=POOL_CIDR, mutation_interval=30, reuse_timeout_s=60,
-                coordination_scope=SCOPE, replica_id=None, coordination_mode="lanes",
-                fleet_size=None, epoch_length_s=30.0, swaps_per_epoch=None, drift_window_epochs=120,
-                max_clock_skew_s=0.5, quarantine_s=None, lane_assignment="static")
+    base = dict(
+        pool_cidr=POOL_CIDR,
+        mutation_interval=30,
+        reuse_timeout_s=60,
+        coordination_scope=SCOPE,
+        replica_id=None,
+        coordination_mode="lanes",
+        fleet_size=None,
+        epoch_length_s=30.0,
+        swaps_per_epoch=None,
+        drift_window_epochs=120,
+        max_clock_skew_s=0.5,
+        quarantine_s=None,
+        lane_assignment="static",
+    )
     base.update(overrides)
     return SimpleNamespace(**base)
 
 
 def test_controller_wiring_activates_coordination_or_fails_at_startup():
     provider = _KeyProvider(HMACKeySchedule(SECRET), 0)
-    assert build_vip_pool(_vip_cfg(), provider).lanes is None          # no replica_id: uncoordinated
+    assert build_vip_pool(_vip_cfg(), provider).lanes is None  # no replica_id: uncoordinated
     pool = build_vip_pool(_vip_cfg(replica_id="2", fleet_size=5), provider)
     assert pool.lanes is not None and pool.lane_index == 2
     # Default R = I/4 = 7.5 s: quarantine 30 + 7.5 + 2.5 + 2 x 0.5.
     assert pool.quarantine_s == default_quarantine_s(_vip_cfg()) == 41.0
     assert default_quarantine_s(_vip_cfg(mutation_jitter_s=0)) == 33.5
     with pytest.raises(ValueError):
-        build_vip_pool(_vip_cfg(replica_id="2"), provider)               # lanes without fleet_size
+        build_vip_pool(_vip_cfg(replica_id="2"), provider)  # lanes without fleet_size
     with pytest.raises(ValueError):
         build_vip_pool(_vip_cfg(replica_id="2", fleet_size=5), StandardRandomProvider())
     with pytest.raises(ValueError):
@@ -378,12 +418,23 @@ DEAD_PORT = 8013
 
 @pytest.fixture
 def live_dead():
-    env = dict(os.environ, PYTHONPATH=os.getcwd(), DEAD_EPOCH_SECRET=SECRET.hex(),
-               DEAD_EPOCH_LENGTH_S="2")
+    env = dict(os.environ, PYTHONPATH=os.getcwd(), DEAD_EPOCH_SECRET=SECRET.hex(), DEAD_EPOCH_LENGTH_S="2")
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "--factory", "dead.service.app:create_app",
-         "--port", str(DEAD_PORT), "--host", "127.0.0.1"],
-        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "--factory",
+            "dead.service.app:create_app",
+            "--port",
+            str(DEAD_PORT),
+            "--host",
+            "127.0.0.1",
+        ],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     url = f"http://127.0.0.1:{DEAD_PORT}"
     try:
         for _ in range(50):
@@ -405,15 +456,21 @@ def test_live_daemon_serves_aligned_keys_and_coordinates_replicas(live_dead):
     assert current["epoch"] in (epoch, epoch + 1) and current["epoch_length_s"] == 2
     future = requests.get(f"{live_dead}/epoch_key", params={"scope": SCOPE, "epoch": epoch + 5})
     assert future.status_code == 400
-    batch = requests.get(f"{live_dead}/epoch_keys",
-                         params={"scope": SCOPE, "start": epoch - 3, "end": epoch}).json()["keys"]
+    batch = requests.get(f"{live_dead}/epoch_keys", params={"scope": SCOPE, "start": epoch - 3, "end": epoch}).json()[
+        "keys"
+    ]
     # Same secret, default (hmac) schedule: a local schedule reproduces the daemon's keys.
     assert batch == [HMACKeySchedule(SECRET).key(SCOPE, e) for e in range(epoch - 3, epoch + 1)]
 
     pools = []
     for r in range(4):
-        pool = VIPPool(POOL_CIDR, reuse_timeout_s=4, entropy_provider=DeadEntropyProvider(live_dead),
-                       replica_id=str(r), coordination_scope=SCOPE)
+        pool = VIPPool(
+            POOL_CIDR,
+            reuse_timeout_s=4,
+            entropy_provider=DeadEntropyProvider(live_dead),
+            replica_id=str(r),
+            coordination_scope=SCOPE,
+        )
         pool.configure_lanes(fleet_size=4, epoch_length_s=2, quarantine_s=3.0)
         pools.append(pool)
     hosts = [_host(r) for r in range(4)]

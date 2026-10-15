@@ -13,6 +13,7 @@ from dead.coord.partition import MAX_KEY_SPAN, DriftingLanePartition
 
 logger = logging.getLogger("vip_allocator")
 
+
 @dataclass
 class HostRecord:
     host_id: str
@@ -26,18 +27,30 @@ class HostRecord:
 
 
 class VIPPool:
-    def __init__(self, pool_cidr: str, reuse_timeout_s: int = 60, entropy_provider: EntropyProvider = None,
-                 max_history_len: int = 1000, replica_id: str = None, coordination_scope: str = None):
+    def __init__(
+        self,
+        pool_cidr: str,
+        reuse_timeout_s: int = 60,
+        entropy_provider: EntropyProvider = None,
+        max_history_len: int = 1000,
+        replica_id: str = None,
+        coordination_scope: str = None,
+    ):
         self.network = ipaddress.ip_network(pool_cidr)
         # Exclude network and broadcast addresses
         self.available_vips = [str(ip) for ip in self.network.hosts()]
-        self._init_common(reuse_timeout_s, entropy_provider, max_history_len,
-                          replica_id, coordination_scope)
+        self._init_common(reuse_timeout_s, entropy_provider, max_history_len, replica_id, coordination_scope)
 
     @classmethod
-    def from_candidates(cls, candidates: List[str], reuse_timeout_s: int = 60,
-                        entropy_provider: EntropyProvider = None, max_history_len: int = 1000,
-                        replica_id: str = None, coordination_scope: str = None):
+    def from_candidates(
+        cls,
+        candidates: List[str],
+        reuse_timeout_s: int = 60,
+        entropy_provider: EntropyProvider = None,
+        max_history_len: int = 1000,
+        replica_id: str = None,
+        coordination_scope: str = None,
+    ):
         """
         Build a pool from an explicit candidate list rather than a CIDR.
 
@@ -54,17 +67,22 @@ class VIPPool:
         if len(set(slots)) != len(slots):
             raise ValueError("Candidate list contains duplicates")
 
-        pool = cls.__new__(cls)          # bypass the CIDR-requiring __init__
+        pool = cls.__new__(cls)  # bypass the CIDR-requiring __init__
         # No CIDR backs this pool. Callers reading .network (e.g. attacker_metrics)
         # must stay on the __init__ path.
         pool.network = None
         pool.available_vips = slots
-        pool._init_common(reuse_timeout_s, entropy_provider, max_history_len,
-                          replica_id, coordination_scope)
+        pool._init_common(reuse_timeout_s, entropy_provider, max_history_len, replica_id, coordination_scope)
         return pool
 
-    def _init_common(self, reuse_timeout_s: int, entropy_provider: EntropyProvider,
-                     max_history_len: int, replica_id: str, coordination_scope: str):
+    def _init_common(
+        self,
+        reuse_timeout_s: int,
+        entropy_provider: EntropyProvider,
+        max_history_len: int,
+        replica_id: str,
+        coordination_scope: str,
+    ):
         """Setup shared by both construction paths, once available_vips is populated."""
         self.reuse_timeout_s = reuse_timeout_s
         self.entropy_provider = entropy_provider if entropy_provider else StandardRandomProvider()
@@ -95,9 +113,16 @@ class VIPPool:
         # membership.LaneLease; empty under static lanes.
         self.instance_tag = ""
 
-    def configure_lanes(self, fleet_size: int, epoch_length_s: float, quarantine_s: float,
-                        swaps_per_epoch: Optional[float] = None, window_epochs: int = 120,
-                        leased: bool = False, max_mutation_gap_s: Optional[float] = None):
+    def configure_lanes(
+        self,
+        fleet_size: int,
+        epoch_length_s: float,
+        quarantine_s: float,
+        swaps_per_epoch: Optional[float] = None,
+        window_epochs: int = 120,
+        leased: bool = False,
+        max_mutation_gap_s: Optional[float] = None,
+    ):
         """
         Switch this pool to DEAD v2.0 drifting-lane coordination.
 
@@ -135,9 +160,11 @@ class VIPPool:
         if quarantine_s < 0 or quarantine_s > 64 * epoch_length_s:
             raise ValueError("quarantine_s must be in 0..64 epochs")
         if max_mutation_gap_s is not None and quarantine_s < max_mutation_gap_s:
-            raise ValueError(f"quarantine_s {quarantine_s} is below the longest mutation gap "
-                             f"{max_mutation_gap_s} (interval + jitter + poll): an address could "
-                             f"reach a new lane while its old holder still has it")
+            raise ValueError(
+                f"quarantine_s {quarantine_s} is below the longest mutation gap "
+                f"{max_mutation_gap_s} (interval + jitter + poll): an address could "
+                f"reach a new lane while its old holder still has it"
+            )
         if not 1 <= window_epochs <= MAX_KEY_SPAN - 66:
             raise ValueError(f"window_epochs must be in 1..{MAX_KEY_SPAN - 66}")
         floor = DriftingLanePartition.mixing_floor(len(self.available_vips))
@@ -146,7 +173,8 @@ class VIPPool:
         elif swaps_per_epoch * window_epochs < floor:
             raise ValueError(
                 f"swaps_per_epoch * window_epochs = {swaps_per_epoch * window_epochs:.0f} does not mix "
-                f"a pool of {len(self.available_vips)} (needs at least {math.ceil(floor)})")
+                f"a pool of {len(self.available_vips)} (needs at least {math.ceil(floor)})"
+            )
 
         self.lane_count = fleet_size
         self.lane_index = index
@@ -158,7 +186,10 @@ class VIPPool:
         self.coordination_fp = None
         self.coordination_split = None
         self.lanes = DriftingLanePartition(
-            self.available_vips, fleet_size, swaps_per_epoch, window_epochs,
+            self.available_vips,
+            fleet_size,
+            swaps_per_epoch,
+            window_epochs,
             keys_for=self._fetch_epoch_keys,
         )
 
@@ -173,8 +204,9 @@ class VIPPool:
             keys = provider.get_epoch_keys(scope, start, end)
             dead_length = getattr(provider, "epoch_lengths", {}).get(scope)
             if dead_length is not None and abs(dead_length - self.epoch_length_s) > 1e-9:
-                raise CoordinationSplit(f"epoch_length_s {self.epoch_length_s} differs from DEAD's "
-                                        f"{dead_length}; epochs would not line up")
+                raise CoordinationSplit(
+                    f"epoch_length_s {self.epoch_length_s} differs from DEAD's {dead_length}; epochs would not line up"
+                )
         except CoordinationSplit as e:
             self.coordination_split = str(e)
             logger.critical("Lane coordination split, refusing allocation: %s", e)
@@ -188,10 +220,15 @@ class VIPPool:
         return getattr(self.entropy_provider, "key_sources", {}).get(self.coordination_scope)
 
     def _fingerprint(self) -> str:
-        inputs = dict(key_source=self.key_source(), pool=sorted(self.available_vips),
-                      lanes=self.lane_count, epoch_length_s=self.epoch_length_s,
-                      swaps_per_epoch=self.swaps_per_epoch, window_epochs=self.window_epochs,
-                      quarantine_s=self.quarantine_s)
+        inputs = dict(
+            key_source=self.key_source(),
+            pool=sorted(self.available_vips),
+            lanes=self.lane_count,
+            epoch_length_s=self.epoch_length_s,
+            swaps_per_epoch=self.swaps_per_epoch,
+            window_epochs=self.window_epochs,
+            quarantine_s=self.quarantine_s,
+        )
         return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()[:16]
 
     def coordination_fingerprint(self, now: float) -> str:
@@ -204,7 +241,7 @@ class VIPPool:
         if self.coordination_fp is None:
             epoch = math.floor(now / self.epoch_length_s)
             self.lanes._ensure_keys(epoch, epoch)
-        if self.coordination_fp is None:          # keys were already cached
+        if self.coordination_fp is None:  # keys were already cached
             self.coordination_fp = self._fingerprint()
         return self.coordination_fp
 
@@ -214,8 +251,7 @@ class VIPPool:
         since = math.floor((now - self.quarantine_s) / self.epoch_length_s)
         lane = self.lanes.lane(self.lane_index, epoch)
         arrivals = self.lanes.recent_arrivals(self.lane_index, epoch, since)
-        quarantined = {a for a, t in arrivals.items()
-                       if now < t * self.epoch_length_s + self.quarantine_s}
+        quarantined = {a for a, t in arrivals.items() if now < t * self.epoch_length_s + self.quarantine_s}
         return lane, quarantined
 
     def _pick_in_lane(self, host: HostRecord, now: float) -> str:
@@ -230,8 +266,10 @@ class VIPPool:
         if self.lane_index is None:
             raise RuntimeError("No lane leased")
         if now < self.lane_usable_from:
-            raise RuntimeError(f"Lane {self.lane_index} unusable until its previous holder's "
-                               f"addresses are stale ({self.lane_usable_from - now:.1f} s)")
+            raise RuntimeError(
+                f"Lane {self.lane_index} unusable until its previous holder's "
+                f"addresses are stale ({self.lane_usable_from - now:.1f} s)"
+            )
         lane, quarantined = self._lane_candidates(now)
         hard = [a for a in lane if a not in self.in_use_map and a not in quarantined]
         soft = [a for a in hard if not self._is_recently_used(host.host_id, a, now)]
@@ -423,7 +461,7 @@ class VIPPool:
             # _is_recently_used, so dropping them changes nothing but memory.
             horizon = timestamp - self.reuse_timeout_s
             if history[0][1] <= horizon or len(history) > self.max_history:
-                self.history_by_host[host.host_id] = [e for e in history if e[1] > horizon][-self.max_history:]
+                self.history_by_host[host.host_id] = [e for e in history if e[1] > horizon][-self.max_history :]
             host.current_vip = None
 
     def _is_recently_used(self, host_id: str, vip: str, now: float) -> bool:

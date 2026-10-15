@@ -156,8 +156,13 @@ class EpochKeyService:
 
     MAX_BATCH = 1024
 
-    def __init__(self, schedule: KeySchedule, epoch_length_s: float = 30.0,
-                 max_future_skew_s: float = 1.0, secret_source: str = "configured"):
+    def __init__(
+        self,
+        schedule: KeySchedule,
+        epoch_length_s: float = 30.0,
+        max_future_skew_s: float = 1.0,
+        secret_source: str = "configured",
+    ):
         if epoch_length_s <= 0:
             raise ValueError("epoch_length_s must be positive")
         self.schedule = schedule
@@ -180,10 +185,15 @@ class EpochKeyService:
         if epoch is None:
             epoch = self.current_epoch(now)
         self._check_started(epoch, now)
-        return dict(scope=scope, epoch=epoch, key=self.schedule.key(scope, epoch),
-                    epoch_length_s=self.epoch_length_s,
-                    epoch_start=epoch_start(epoch, self.epoch_length_s),
-                    secret_id=self.secret_id, schedule=self.schedule.name)
+        return dict(
+            scope=scope,
+            epoch=epoch,
+            key=self.schedule.key(scope, epoch),
+            epoch_length_s=self.epoch_length_s,
+            epoch_start=epoch_start(epoch, self.epoch_length_s),
+            secret_id=self.secret_id,
+            schedule=self.schedule.name,
+        )
 
     def keys(self, scope: str, start: int, end: int, now: float) -> List[str]:
         """Keys for epochs start..end inclusive."""
@@ -196,14 +206,25 @@ class EpochKeyService:
 
     def keys_body(self, scope: str, start: int, end: int, now: float) -> dict:
         """The /epoch_keys response."""
-        return dict(scope=scope, start=start, end=end, keys=self.keys(scope, start, end, now),
-                    epoch_length_s=self.epoch_length_s, secret_id=self.secret_id,
-                    schedule=self.schedule.name)
+        return dict(
+            scope=scope,
+            start=start,
+            end=end,
+            keys=self.keys(scope, start, end, now),
+            epoch_length_s=self.epoch_length_s,
+            secret_id=self.secret_id,
+            schedule=self.schedule.name,
+        )
 
 
 if __name__ == "__main__":
     import argparse
+
     parser = argparse.ArgumentParser(description="DEAD epoch-key utilities")
-    parser.add_argument("--secret-id", metavar="HEX", required=True,
-                        help="print the public id of this epoch secret (for expected_secret_id)")
+    parser.add_argument(
+        "--secret-id",
+        metavar="HEX",
+        required=True,
+        help="print the public id of this epoch secret (for expected_secret_id)",
+    )
     print(secret_id(bytes.fromhex(parser.parse_args().secret_id)))

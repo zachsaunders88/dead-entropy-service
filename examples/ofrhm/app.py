@@ -91,8 +91,7 @@ def build_vip_pool(vip_cfg, entropy_provider) -> VIPPool:
             max_mutation_gap_s=max_mutation_gap_s(vip_cfg),
         )
         who = "leased lane" if leased else f"replica {vip_cfg.replica_id}"
-        logger.info(f"S2 coordination: drifting lanes, {who} of {vip_cfg.fleet_size}, "
-                    f"quarantine {quarantine:.1f} s")
+        logger.info(f"S2 coordination: drifting lanes, {who} of {vip_cfg.fleet_size}, quarantine {quarantine:.1f} s")
         check_secret_pin(pool, vip_cfg)
     elif vip_cfg.coordination_mode == "slot":
         if not hasattr(entropy_provider, "get_epoch_key"):
@@ -113,8 +112,9 @@ def check_secret_pin(pool: VIPPool, vip_cfg):
     expected = getattr(vip_cfg, "expected_secret_id", None)
     if expected is None:
         if vip_cfg.lane_assignment == "static":
-            logger.warning("expected_secret_id unset: nothing checks that every replica's DEAD "
-                           "serves keys from the same secret")
+            logger.warning(
+                "expected_secret_id unset: nothing checks that every replica's DEAD serves keys from the same secret"
+            )
         return
     try:
         pool.coordination_fingerprint(time.time())
@@ -123,8 +123,10 @@ def check_secret_pin(pool: VIPPool, vip_cfg):
     source = pool.key_source()
     actual = source.split(":", 1)[1] if source else None
     if actual != expected:
-        raise ValueError(f"DEAD serves epoch keys from secret {actual}, config pins {expected}: "
-                         f"refusing to start with lanes the fleet does not share")
+        raise ValueError(
+            f"DEAD serves epoch keys from secret {actual}, config pins {expected}: "
+            f"refusing to start with lanes the fleet does not share"
+        )
 
 
 def init_controller(cfg_path: str):
@@ -138,16 +140,16 @@ def init_controller(cfg_path: str):
         # Generate IPs in the subnet
         # Assuming /24 for simplicity in generation
         # 10.0.0.1, .2, etc.
-        base_ip = config.controller.hosts.subnet.split('/')[0]
-        prefix = ".".join(base_ip.split('.')[:3])
-        real_ip = f"{prefix}.{i+1}"
+        base_ip = config.controller.hosts.subnet.split("/")[0]
+        prefix = ".".join(base_ip.split(".")[:3])
+        real_ip = f"{prefix}.{i + 1}"
 
         host = HostRecord(
-            host_id=f"h{i+1}",
-            name=f"host-{i+1}",
+            host_id=f"h{i + 1}",
+            name=f"host-{i + 1}",
             real_ip=real_ip,
             subnet_id="s1",
-            mutation_interval_s=config.controller.vip.mutation_interval
+            mutation_interval_s=config.controller.vip.mutation_interval,
         )
         hosts.append(host)
 
@@ -155,15 +157,17 @@ def init_controller(cfg_path: str):
     entropy_source = config.controller.vip.entropy_source
     if entropy_source == "dead":
         from dead.client.providers import DeadEntropyProvider
-        entropy_provider = DeadEntropyProvider(server_url=config.controller.vip.dead_server_url,
-                                               health=health)
+
+        entropy_provider = DeadEntropyProvider(server_url=config.controller.vip.dead_server_url, health=health)
         logger.info(f"Using DEAD entropy provider at {config.controller.vip.dead_server_url}")
     elif entropy_source == "secrets":
         from dead.client.providers import SecretsProvider
+
         entropy_provider = SecretsProvider()
         logger.info("Using SECRETS entropy provider (secure)")
     else:
         from dead.client.providers import StandardRandomProvider
+
         entropy_provider = StandardRandomProvider()
         logger.info("Using STANDARD RANDOM entropy provider (insecure)")
 
@@ -182,9 +186,14 @@ def init_controller(cfg_path: str):
 
     # Initialize Logic and Scheduler
     logic = ControllerLogic(vip_pool, hosts)
-    scheduler = MutationScheduler(vip_pool, hosts, health=health, lease=lease,
-                                  startup_timeout_s=config.controller.vip.startup_timeout_s,
-                                  mutation_jitter_s=mutation_jitter_s(config.controller.vip))
+    scheduler = MutationScheduler(
+        vip_pool,
+        hosts,
+        health=health,
+        lease=lease,
+        startup_timeout_s=config.controller.vip.startup_timeout_s,
+        mutation_jitter_s=mutation_jitter_s(config.controller.vip),
+    )
     # Restore triggers beyond the scheduler's own clock-jump check: lease fork
     # detection (backstop), SIGUSR1 and POST /restore for platform restore hooks.
     if lease is not None:
@@ -193,50 +202,57 @@ def init_controller(cfg_path: str):
         signal.signal(signal.SIGUSR1, lambda signum, frame: scheduler.request_restore("hook"))
     scheduler.start()
 
-@app.route('/packet_in', methods=['POST'])
+
+@app.route("/packet_in", methods=["POST"])
 def packet_in():
     data = request.json
-    src_ip = data.get('src_ip')
-    dst_ip = data.get('dst_ip')
+    src_ip = data.get("src_ip")
+    dst_ip = data.get("dst_ip")
 
     if not src_ip or not dst_ip:
         return jsonify({"error": "Missing src_ip or dst_ip"}), 400
 
     actions = logic.handle_packet_in(src_ip, dst_ip)
 
-    return jsonify({
-        "allow": actions.allow,
-        "inbound_dst_rewrite": actions.inbound_dst_rewrite,
-        "outbound_src_rewrite": actions.outbound_src_rewrite
-    })
+    return jsonify(
+        {
+            "allow": actions.allow,
+            "inbound_dst_rewrite": actions.inbound_dst_rewrite,
+            "outbound_src_rewrite": actions.outbound_src_rewrite,
+        }
+    )
 
-@app.route('/dns_resolve', methods=['GET'])
+
+@app.route("/dns_resolve", methods=["GET"])
 def dns_resolve():
-    hostname = request.args.get('name')
+    hostname = request.args.get("name")
     if not hostname:
         return jsonify({"error": "Missing name parameter"}), 400
 
     vip = logic.resolve_dns(hostname)
     if vip:
-        return jsonify({"ip": vip, "ttl": 5}) # Short TTL
+        return jsonify({"ip": vip, "ttl": 5})  # Short TTL
     if hostname in logic.hosts_by_name:
         # Withdrawn: the controller cannot show its address is safe (DEAD v2.0).
         return jsonify({"error": "Host temporarily withdrawn"}), 503
     return jsonify({"error": "Host not found"}), 404
 
-@app.route('/health', methods=['GET'])
+
+@app.route("/health", methods=["GET"])
 def get_health():
     """DEAD health (healthy / degraded / withdrawn); 503 unless healthy."""
     extra = {"lease": lease.snapshot()} if lease is not None else {}
     pool = logic.vip_pool if logic is not None else None
     if pool is not None and getattr(pool, "lanes", None) is not None:
         # Comparable across replicas: equal fingerprints compute equal lanes.
-        extra["coordination"] = dict(key_source=pool.key_source(), fingerprint=pool.coordination_fp,
-                                     split=pool.coordination_split)
+        extra["coordination"] = dict(
+            key_source=pool.key_source(), fingerprint=pool.coordination_fp, split=pool.coordination_split
+        )
     snapshot = health.snapshot(extra)
     return jsonify(snapshot), (200 if snapshot["status"] == "healthy" else 503)
 
-@app.route('/restore', methods=['POST'])
+
+@app.route("/restore", methods=["POST"])
 def restore_hook():
     """Restore hook (CRIU action script, vmgenid agent): redraw deadlines at the next poll."""
     if request.remote_addr not in ("127.0.0.1", "::1"):
@@ -244,21 +260,20 @@ def restore_hook():
     scheduler.request_restore("hook")
     return jsonify({"requested": True}), 202
 
-@app.route('/state', methods=['GET'])
+
+@app.route("/state", methods=["GET"])
 def get_state():
     hosts_data = []
     for host in logic.hosts_by_id.values():
-        hosts_data.append({
-            "name": host.name,
-            "real_ip": host.real_ip,
-            "current_vip": host.current_vip
-        })
+        hosts_data.append({"name": host.name, "real_ip": host.real_ip, "current_vip": host.current_vip})
     return jsonify({"hosts": hosts_data})
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     import argparse
+
     parser = argparse.ArgumentParser()
-    parser.add_argument('--config', required=True, help='Path to config file')
+    parser.add_argument("--config", required=True, help="Path to config file")
     args = parser.parse_args()
 
     init_controller(args.config)

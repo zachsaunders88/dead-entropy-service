@@ -51,8 +51,7 @@ sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
 from s2_fleet_sim import LEASE_STALE, LEASE_TTL, FleetSim
 
-RESULTS_PATH = os.path.join(os.path.dirname(__file__), "..", "documentation", "results",
-                            "s2_membership.json")
+RESULTS_PATH = os.path.join(os.path.dirname(__file__), "..", "documentation", "results", "s2_membership.json")
 T_CRIT = {9: 2.262}
 HORIZON = 400.0
 
@@ -67,8 +66,15 @@ def membership(n, seed):
     for i in range(4):
         sim.join(f"r{i}")
     sim.run(20)
-    before = sim.run(299.99, events=[(100, lambda: sim.join("r4")), (150, lambda: sim.leave("r1")),
-                                     (200, lambda: sim.crash("r2")), (210, lambda: sim.join("r5"))])
+    before = sim.run(
+        299.99,
+        events=[
+            (100, lambda: sim.join("r4")),
+            (150, lambda: sim.leave("r1")),
+            (200, lambda: sim.crash("r2")),
+            (210, lambda: sim.join("r5")),
+        ],
+    )
     # Clone window: step until both copies have dropped the forked lease.
     window = sim.run(300.0, events=[(300.0, lambda: sim.clone("r3", "r3c"))])
     detected = None
@@ -97,8 +103,7 @@ def takeover(n, seed, crash_hold):
         sim.join(f"r{i}")
     sim.run(20)
     out = sim.run(HORIZON, events=[(100, lambda: sim.crash("r0")), (101, lambda: sim.join("r4"))])
-    return dict(collision=out["collided"] / (HORIZON - 20),
-                join_latency=_join_latency(sim, "r4", 101.0))
+    return dict(collision=out["collided"] / (HORIZON - 20), join_latency=_join_latency(sim, "r4", 101.0))
 
 
 def clone(n, seed, leased):
@@ -109,16 +114,14 @@ def clone(n, seed, leased):
     sim.run(99.99)
     first = sim.run(105.0, events=[(100.0, lambda: sim.clone("r3", "r3c"))])
     rest = sim.run(HORIZON)
-    return dict(collision_first_5=first["collided"] / 5.01,
-                collision_after=rest["collided"] / (HORIZON - 105.0))
+    return dict(collision_first_5=first["collided"] / 5.01, collision_after=rest["collided"] / (HORIZON - 105.0))
 
 
-MS = 1 / 30_000                     # 1 ms in interval units
+MS = 1 / 30_000  # 1 ms in interval units
 
 
 def clone_restore(n, seed, leased, placement, signal):
-    sim = FleetSim(n=n, lanes=8 if leased else 5, seed=seed, dead_placement=placement,
-                   restore_signal=signal)
+    sim = FleetSim(n=n, lanes=8 if leased else 5, seed=seed, dead_placement=placement, restore_signal=signal)
     for i in range(5):
         sim.join(f"r{i}", lane_index=None if leased else i)
     sim.run(99.99)
@@ -143,11 +146,13 @@ def clone_restore(n, seed, leased, placement, signal):
         if abs(x - y) >= MS:
             divergence = min(x, y) - t0
             break
-    return dict(collided_before=window["collided"] / span_before,
-                collided_after=after["collided"] / (HORIZON - t_end),
-                detection=float("nan") if detected is None else detected,
-                first_mutation_simultaneous=float(simultaneous),
-                divergence=divergence)
+    return dict(
+        collided_before=window["collided"] / span_before,
+        collided_after=after["collided"] / (HORIZON - t_end),
+        detection=float("nan") if detected is None else detected,
+        first_mutation_simultaneous=float(simultaneous),
+        divergence=divergence,
+    )
 
 
 def outage(n, seed, leased, withdraw, m=2):
@@ -155,34 +160,37 @@ def outage(n, seed, leased, withdraw, m=2):
     replicas = [sim.join(f"r{i}", lane_index=None if leased else i) for i in range(5)]
     cut = replicas[0]
     sim.run(20)
-    out = sim.run(HORIZON, events=[(100, lambda: cut.set_reachable(False)),
-                                   (120, lambda: cut.set_reachable(True))])
-    return dict(collision=out["collided"] / (HORIZON - 20),
-                unserved=out["unserved"] / out["live_host_time"],
-                withdrawals=cut.health.withdrawals,
-                lease_losses=cut.lease.losses if cut.lease else 0)
+    out = sim.run(HORIZON, events=[(100, lambda: cut.set_reachable(False)), (120, lambda: cut.set_reachable(True))])
+    return dict(
+        collision=out["collided"] / (HORIZON - 20),
+        unserved=out["unserved"] / out["live_host_time"],
+        withdrawals=cut.health.withdrawals,
+        lease_losses=cut.lease.losses if cut.lease else 0,
+    )
 
 
 SCENARIOS = {
-    "membership n=64":                 (membership, dict(n=64)),
-    "membership n=249":                (membership, dict(n=249)),
-    "takeover hold=1":                 (takeover, dict(n=64, crash_hold=1.0)),
-    "takeover hold=2":                 (takeover, dict(n=64, crash_hold=2.0)),
-    "takeover hold=6":                 (takeover, dict(n=64, crash_hold=6.0)),
-    "takeover hold=15":                (takeover, dict(n=64, crash_hold=15.0)),
-    "clone static n=64":               (clone, dict(n=64, leased=False)),
-    "clone lease n=64":                (clone, dict(n=64, leased=True)),
-    "outage static n=30 withdraw":     (outage, dict(n=30, leased=False, withdraw=True)),
-    "outage static n=30 no-withdraw":  (outage, dict(n=30, leased=False, withdraw=False)),
-    "outage static n=64 withdraw":     (outage, dict(n=64, leased=False, withdraw=True)),
-    "outage static n=64 no-withdraw":  (outage, dict(n=64, leased=False, withdraw=False)),
-    "outage lease n=64 withdraw":      (outage, dict(n=64, leased=True, withdraw=True)),
+    "membership n=64": (membership, dict(n=64)),
+    "membership n=249": (membership, dict(n=249)),
+    "takeover hold=1": (takeover, dict(n=64, crash_hold=1.0)),
+    "takeover hold=2": (takeover, dict(n=64, crash_hold=2.0)),
+    "takeover hold=6": (takeover, dict(n=64, crash_hold=6.0)),
+    "takeover hold=15": (takeover, dict(n=64, crash_hold=15.0)),
+    "clone static n=64": (clone, dict(n=64, leased=False)),
+    "clone lease n=64": (clone, dict(n=64, leased=True)),
+    "outage static n=30 withdraw": (outage, dict(n=30, leased=False, withdraw=True)),
+    "outage static n=30 no-withdraw": (outage, dict(n=30, leased=False, withdraw=False)),
+    "outage static n=64 withdraw": (outage, dict(n=64, leased=False, withdraw=True)),
+    "outage static n=64 no-withdraw": (outage, dict(n=64, leased=False, withdraw=False)),
+    "outage lease n=64 withdraw": (outage, dict(n=64, leased=True, withdraw=True)),
 }
 for _leased in (False, True):
     for _placement in ("external", "sidecar"):
         for _signal in ("none", "clock_jump", "hook") + (("lease",) if _leased else ()):
             SCENARIOS[f"restore {'lease' if _leased else 'static'} {_placement} {_signal}"] = (
-                clone_restore, dict(n=64, leased=_leased, placement=_placement, signal=_signal))
+                clone_restore,
+                dict(n=64, leased=_leased, placement=_placement, signal=_signal),
+            )
 
 
 def _run(args):
@@ -225,8 +233,13 @@ def main():
         cells = "  ".join(f"{metric}={s['mean']:.4g} (max {s['max']:.4g})" for metric, s in results[name].items())
         print(f"{name:34} {cells}")
 
-    meta = dict(runs=args.runs, horizon_intervals=HORIZON, lease_ttl=LEASE_TTL, lease_stale=LEASE_STALE,
-                elapsed_s=round(time.time() - started, 1))
+    meta = dict(
+        runs=args.runs,
+        horizon_intervals=HORIZON,
+        lease_ttl=LEASE_TTL,
+        lease_stale=LEASE_STALE,
+        elapsed_s=round(time.time() - started, 1),
+    )
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w") as f:
         json.dump(dict(meta=meta, results=results), f, indent=1)

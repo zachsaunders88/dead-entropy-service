@@ -15,10 +15,18 @@ WAKE_CAP_S = 1.0
 
 
 class MutationScheduler:
-    def __init__(self, vip_pool: VIPPool, hosts: List[HostRecord], health=None, lease=None,
-                 startup_timeout_s: float = 10.0, withdraw_unsafe: bool = True,
-                 poll_gap_s: float = MAX_POLL_GAP_S, restore_jump_s: float = 2.0,
-                 mutation_jitter_s: Optional[float] = None):
+    def __init__(
+        self,
+        vip_pool: VIPPool,
+        hosts: List[HostRecord],
+        health=None,
+        lease=None,
+        startup_timeout_s: float = 10.0,
+        withdraw_unsafe: bool = True,
+        poll_gap_s: float = MAX_POLL_GAP_S,
+        restore_jump_s: float = 2.0,
+        mutation_jitter_s: Optional[float] = None,
+    ):
         self.vip_pool = vip_pool
         self.hosts = hosts
         self.running = False
@@ -90,15 +98,18 @@ class MutationScheduler:
         deadline = time.time() + timeout_s
         while True:
             try:
-                offset = provider.get_jitter(interval, jitter_fraction=1.0, allow_fallback=False,
-                                             **self._context("restore")) - interval
+                offset = (
+                    provider.get_jitter(interval, jitter_fraction=1.0, allow_fallback=False, **self._context("restore"))
+                    - interval
+                )
             except Exception as e:
                 if self.health is not None:
                     self.health.failure("start_offset", e, time.time())
                 if time.time() >= deadline:
                     raise RuntimeError(
                         f"DEAD unreachable for {self.startup_timeout_s:.0f} s at startup; refusing to "
-                        f"start with possibly cloned local entropy (S4c): {e}") from e
+                        f"start with possibly cloned local entropy (S4c): {e}"
+                    ) from e
                 time.sleep(0.5)
                 continue
             if self.health is not None:
@@ -113,15 +124,22 @@ class MutationScheduler:
         if j is None:
             R = self.mutation_jitter_s
             # Falls over to the OS CSPRNG with a recorded signal, as poll jitter does.
-            j = self.vip_pool.entropy_provider.get_jitter(
-                R, jitter_fraction=1.0, **self._context(f"fire:{host.host_id}")) - R
+            j = (
+                self.vip_pool.entropy_provider.get_jitter(
+                    R, jitter_fraction=1.0, **self._context(f"fire:{host.host_id}")
+                )
+                - R
+            )
             self.host_jitter[host.host_id] = j
         return j
 
     def next_due(self) -> Optional[float]:
         """Earliest time a host falls due (per-host mode), or None."""
-        times = [h.history[-1][1] + h.mutation_interval_s + self._fire_jitter(h)
-                 for h in self.hosts if h.history and h.current_vip is not None]
+        times = [
+            h.history[-1][1] + h.mutation_interval_s + self._fire_jitter(h)
+            for h in self.hosts
+            if h.history and h.current_vip is not None
+        ]
         return min(times) if times else None
 
     def on_restore(self, now: float, reason: str, timeout_s: float = None):
@@ -192,15 +210,14 @@ class MutationScheduler:
 
     def _due(self, host: HostRecord, now: float) -> bool:
         if host.current_vip is None and getattr(self.vip_pool, "lanes", None) is not None:
-            return True            # withdrawn or never placed: retry every poll
+            return True  # withdrawn or never placed: retry every poll
         last_mutation = host.history[-1][1] if host.history else 0.0
         if self.mutation_jitter_s:
             # Same expression as next_due, so a wake at that time fires.
             return now >= last_mutation + host.mutation_interval_s + self._fire_jitter(host)
         return now - last_mutation >= host.mutation_interval_s
 
-    def poll_once(self, now: float, mutate: Callable[[HostRecord], None] = None,
-                  mono: float = None):
+    def poll_once(self, now: float, mutate: Callable[[HostRecord], None] = None, mono: float = None):
         """
         One scheduler poll: apply any restore trigger, renew the lane lease,
         mutate every host that is due, then withdraw any host whose address
@@ -233,8 +250,7 @@ class MutationScheduler:
             if host.current_vip and now + self.poll_gap_s >= self.vip_pool.safe_until(host):
                 self.vip_pool.withdraw_host(host, now)
                 if self.health is not None:
-                    self.health.host_withdrawn(
-                        host.host_id, now, "address cannot be shown safe from other replicas")
+                    self.health.host_withdrawn(host.host_id, now, "address cannot be shown safe from other replicas")
                 else:
                     logger.critical(f"Host {host.name} withdrawn: address cannot be shown safe")
 
@@ -251,15 +267,15 @@ class MutationScheduler:
                 # DEAD would be called only at mutations, up to I + R apart.
                 # Wakes that mutate nothing are not observable.
                 cap = time.time() + self.vip_pool.entropy_provider.get_jitter(
-                    WAKE_CAP_S / 2, jitter_fraction=1.0, **self._context("poll"))
+                    WAKE_CAP_S / 2, jitter_fraction=1.0, **self._context("poll")
+                )
                 due = self.next_due()
                 time.sleep(max(0.0, min(cap if due is None else due, cap) - time.time()))
                 continue
             # Use Jittered Sleep from Entropy Provider (Fixes S3). Base=1.0s,
             # Jitter=50% (0.0s to 0.5s additional delay). A DEAD provider falls
             # over to the OS CSPRNG if DEAD is unreachable, and records it.
-            sleep_time = self.vip_pool.entropy_provider.get_jitter(1.0, jitter_fraction=0.5,
-                                                                   **self._context("poll"))
+            sleep_time = self.vip_pool.entropy_provider.get_jitter(1.0, jitter_fraction=0.5, **self._context("poll"))
             time.sleep(sleep_time)
 
     def mutate_host(self, host: HostRecord):
@@ -276,7 +292,7 @@ class MutationScheduler:
             if self.health is not None:
                 self.health.failure("allocation", e, stamp)
             return
-        self.host_jitter.pop(host.host_id, None)       # fresh J for the next deadline
+        self.host_jitter.pop(host.host_id, None)  # fresh J for the next deadline
         if self.health is not None:
             self.health.success("allocation", stamp)
             self.health.host_restored(host.host_id, stamp)

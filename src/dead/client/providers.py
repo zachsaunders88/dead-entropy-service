@@ -7,13 +7,19 @@ from typing import Dict, List, Optional
 
 logger = logging.getLogger("vip_allocator")
 
+
 class EntropyProvider(abc.ABC):
     @abc.abstractmethod
     def choice(self, seq, **kwargs):
         pass
 
-    def get_jitter(self, base_seconds: float, jitter_fraction: float = 0.5,
-                   allow_fallback: bool = True, context: Optional[str] = None) -> float:
+    def get_jitter(
+        self,
+        base_seconds: float,
+        jitter_fraction: float = 0.5,
+        allow_fallback: bool = True,
+        context: Optional[str] = None,
+    ) -> float:
         """
         Returns a sleep time = base_seconds + jitter.
         Jitter should be random in [0, base_seconds * jitter_fraction].
@@ -24,16 +30,23 @@ class EntropyProvider(abc.ABC):
         jitter_max = base_seconds * jitter_fraction
         return base_seconds + (random.random() * jitter_max)
 
+
 class StandardRandomProvider(EntropyProvider):
     def choice(self, seq, **kwargs):
         return random.choice(seq)
+
 
 class SecretsProvider(EntropyProvider):
     def choice(self, seq, **kwargs):
         return secrets.choice(seq)
 
-    def get_jitter(self, base_seconds: float, jitter_fraction: float = 0.5,
-                   allow_fallback: bool = True, context: Optional[str] = None) -> float:
+    def get_jitter(
+        self,
+        base_seconds: float,
+        jitter_fraction: float = 0.5,
+        allow_fallback: bool = True,
+        context: Optional[str] = None,
+    ) -> float:
         jitter_max = base_seconds * jitter_fraction
         # Secrets doesn't have a simple 'random float' method, so we improvise
         # Randbelow returns int [0, n). We use microseconds for precision.
@@ -44,11 +57,13 @@ class SecretsProvider(EntropyProvider):
         rand_micros = secrets.randbelow(micros + 1)
         return base_seconds + (rand_micros / 1_000_000.0)
 
+
 class WeakBootProvider(EntropyProvider):
     """
     Simulates Failure Mode S1: Boot-time Entropy Starvation.
     Uses a standard PRNG seeded with a low-entropy value (e.g., time).
     """
+
     def __init__(self, seed=None):
         # specific seed or default to weak source (time)
         if seed is None:
@@ -58,10 +73,16 @@ class WeakBootProvider(EntropyProvider):
     def choice(self, seq, **kwargs):
         return self.rng.choice(seq)
 
-    def get_jitter(self, base_seconds: float, jitter_fraction: float = 0.5,
-                   allow_fallback: bool = True, context: Optional[str] = None) -> float:
+    def get_jitter(
+        self,
+        base_seconds: float,
+        jitter_fraction: float = 0.5,
+        allow_fallback: bool = True,
+        context: Optional[str] = None,
+    ) -> float:
         jitter_max = base_seconds * jitter_fraction
         return base_seconds + (self.rng.random() * jitter_max)
+
 
 class CoordinationSplit(RuntimeError):
     """This replica can no longer be shown to share the fleet's lane inputs."""
@@ -72,9 +93,11 @@ class DeadEntropyProvider(EntropyProvider):
     Uses the DEAD (Dedicated Entropy Assurance Daemon) sidecar service.
     Fetches cryptographically secure random integers from the daemon via HTTP.
     """
+
     def __init__(self, server_url: str = "http://127.0.0.1:8000", health=None):
         self.server_url = server_url.rstrip("/")
         import requests
+
         self.session = requests.Session()
         # dead.client.health.DeadHealth; records fail-overs (S5 must be observable).
         self.health = health
@@ -109,8 +132,9 @@ class DeadEntropyProvider(EntropyProvider):
         source = f"{body.get('schedule', '?')}:{body['secret_id']}"
         first = self.key_sources.setdefault(scope, source)
         if source != first:
-            raise CoordinationSplit(f"DEAD epoch secret changed for scope {scope!r} "
-                                    f"({first} -> {source}); lanes are no longer shared")
+            raise CoordinationSplit(
+                f"DEAD epoch secret changed for scope {scope!r} ({first} -> {source}); lanes are no longer shared"
+            )
         if "epoch_length_s" in body:
             self.epoch_lengths[scope] = float(body["epoch_length_s"])
 
@@ -167,8 +191,13 @@ class DeadEntropyProvider(EntropyProvider):
             raise RuntimeError(f"DEAD returned {len(keys)} keys for epochs {start}..{end}")
         return keys
 
-    def get_jitter(self, base_seconds: float, jitter_fraction: float = 0.5,
-                   allow_fallback: bool = True, context: Optional[str] = None) -> float:
+    def get_jitter(
+        self,
+        base_seconds: float,
+        jitter_fraction: float = 0.5,
+        allow_fallback: bool = True,
+        context: Optional[str] = None,
+    ) -> float:
         """
         Calculates jitter using entropy from DEAD.
 
@@ -211,6 +240,7 @@ class DeadEntropyProvider(EntropyProvider):
     # DEAD cannot be reached.
     def _lease_post(self, path: str, params: dict) -> dict:
         from dead.client.lease import LeaseConflict
+
         try:
             resp = self.session.post(f"{self.server_url}{path}", params=params, timeout=2.0)
         except Exception as e:
@@ -230,8 +260,7 @@ class DeadEntropyProvider(EntropyProvider):
             params["fp"] = fp
         return self._lease_post("/lane_lease", params)
 
-    def lease_renew(self, scope: str, lane: int, token: str, counter: int,
-                    fp: Optional[str] = None) -> dict:
+    def lease_renew(self, scope: str, lane: int, token: str, counter: int, fp: Optional[str] = None) -> dict:
         params = dict(scope=scope, lane=lane, token=token, counter=counter)
         if fp is not None:
             params["fp"] = fp

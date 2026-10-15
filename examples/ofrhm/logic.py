@@ -6,6 +6,7 @@ from examples.ofrhm.logger import setup_logger
 
 logger = setup_logger("controller_logic")
 
+
 @dataclass
 class FlowActions:
     # Inbound (Client -> Server)
@@ -13,6 +14,7 @@ class FlowActions:
     # Outbound (Server -> Client)
     outbound_src_rewrite: Optional[str] = None
     allow: bool = False
+
 
 class ControllerLogic:
     def __init__(self, vip_pool: VIPPool, hosts: List[HostRecord]):
@@ -57,11 +59,7 @@ class ControllerLogic:
 
             logger.info(f"Flow allowed: {src_ip} -> {dst_ip} (vIP) mapped to {real_ip}")
 
-            return FlowActions(
-                allow=True,
-                inbound_dst_rewrite=real_ip,
-                outbound_src_rewrite=pinned_vip
-            )
+            return FlowActions(allow=True, inbound_dst_rewrite=real_ip, outbound_src_rewrite=pinned_vip)
 
         # Case 2: Destination is a rIP
         target_host = self.hosts_by_rip.get(dst_ip)

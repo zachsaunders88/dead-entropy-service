@@ -8,8 +8,9 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 
-class EMNError (Exception):
+class EMNError(Exception):
     pass
+
 
 class EntropyMixingNetwork:
     """
@@ -42,7 +43,7 @@ class EntropyMixingNetwork:
         self._state = bytearray(self._hkdf_derive(initial_seed, salt=None, info=b"EMN-seed"))
         self.counter = 0
 
-    def _hkdf_derive(self, ikm: bytes, salt: bytes=None, info: bytes=b"EMN"):
+    def _hkdf_derive(self, ikm: bytes, salt: bytes = None, info: bytes = b"EMN"):
         """
         Main Mixing mechanism driven by HKDF; called in state transitions
             Lower-level mixer used by injection function
@@ -71,9 +72,9 @@ class EntropyMixingNetwork:
 
         with self._lock:
             # derive new state using HKDF with salt = old_state
-            old_state = bytes(self._state) # bytes for salt
+            old_state = bytes(self._state)  # bytes for salt
             new_state = self._hkdf_derive(entropy, salt=old_state, info=b"EMN-mix")
-            #overwrite in-place
+            # overwrite in-place
             self._zeroize_state()
             self._state = bytearray(new_state)
 
@@ -83,7 +84,7 @@ class EntropyMixingNetwork:
         self.inject_entropy(e)
 
     def _whiten(self, state_bytes: bytes, r_bytes: bytes) -> bytes:
-        """ Whitening / output function O = HMAC(state, R) using SHA256."""
+        """Whitening / output function O = HMAC(state, R) using SHA256."""
         return hmac.new(state_bytes, r_bytes, hashlib.sha256).digest()
 
     def next(self, context: bytes = None) -> bytes:

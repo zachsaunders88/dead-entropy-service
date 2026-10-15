@@ -42,10 +42,14 @@ def dead_health(reseeder, epoch_service, now: float) -> dict:
         reasons.append("reseed_stale")
     if epoch_service is not None and epoch_service.secret_source == "ephemeral":
         warnings.append("secret_ephemeral")
-    return dict(status="degraded" if reasons else "healthy", reasons=reasons, warnings=warnings,
-                reseed_age_s=reseeder.reseed_age(now), reseeder_restarts=reseeder.restarts,
-                last_error=reseeder.last_error)
-
+    return dict(
+        status="degraded" if reasons else "healthy",
+        reasons=reasons,
+        warnings=warnings,
+        reseed_age_s=reseeder.reseed_age(now),
+        reseeder_restarts=reseeder.restarts,
+        last_error=reseeder.last_error,
+    )
 
 
 def _build_epoch_service() -> EpochKeyService:
@@ -80,7 +84,6 @@ def _build_epoch_service() -> EpochKeyService:
     return EpochKeyService(schedule, epoch_length_s=length, secret_source=source)
 
 
-
 def create_app() -> FastAPI:
     """Build the service. Nothing runs until startup, the reseeder starts in the lifespan."""
     emn = EntropyMixingNetwork()
@@ -89,7 +92,7 @@ def create_app() -> FastAPI:
         """Generate n bytes from EMN by concatenating 32-byte blocks from next()."""
         chunks = []
         remaining = n
-        ctx_bytes = context.encode('utf-8') if context else None
+        ctx_bytes = context.encode("utf-8") if context else None
 
         while remaining > 0:
             block = emn.next(context=ctx_bytes)  # returns 32 bytes
@@ -105,9 +108,9 @@ def create_app() -> FastAPI:
 
     reseeder = Reseeder(
         emn,
-        periodic_seconds=0.10,    # 100 ms
+        periodic_seconds=0.10,  # 100 ms
         jitter_frac=0.20,
-        deterministic_for_tests=False
+        deterministic_for_tests=False,
     )
     if os.environ.get("DEAD_TEST_KILL_RESEEDER_AFTER"):
         _kill_after = int(os.environ["DEAD_TEST_KILL_RESEEDER_AFTER"])
@@ -117,6 +120,7 @@ def create_app() -> FastAPI:
             if reseeder.reseed_count >= _kill_after:
                 raise RuntimeError("reseed failure injected by DEAD_TEST_KILL_RESEEDER_AFTER")
             _real_reseed(event_name, entropy)
+
         reseeder.reseed_event = _failing_reseed
 
     epoch_service = _build_epoch_service()
@@ -204,8 +208,7 @@ def create_app() -> FastAPI:
         (scope, epoch). Epochs that have not started are refused.
         """
         try:
-            return JSONResponse(dict(epoch_service.key(scope, epoch, time.time()),
-                                     dead_health=_health_status()))
+            return JSONResponse(dict(epoch_service.key(scope, epoch, time.time()), dead_health=_health_status()))
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
 
@@ -213,8 +216,9 @@ def create_app() -> FastAPI:
     def get_epoch_keys(scope: str, start: int, end: int):
         """Keys for epochs start..end inclusive, for partition replay."""
         try:
-            return JSONResponse(dict(epoch_service.keys_body(scope, start, end, time.time()),
-                                     dead_health=_health_status()))
+            return JSONResponse(
+                dict(epoch_service.keys_body(scope, start, end, time.time()), dead_health=_health_status())
+            )
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
 
