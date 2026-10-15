@@ -43,9 +43,9 @@ import pytest
 import requests
 
 from controller.app import build_vip_pool
-from controller.dead.emn import EntropyMixingNetwork
-from controller.dead.leases import LaneLeaseTable, LeaseError
-from controller.dead.reseeder import Reseeder
+from dead.service.emn import EntropyMixingNetwork
+from dead.service.leases import LaneLeaseTable, LeaseError
+from dead.service.reseeder import Reseeder
 from controller.health import DeadHealth
 from controller.membership import LaneLease, LeaseConflict, LocalLeaseTransport
 from controller.mutation import MutationScheduler
@@ -53,7 +53,7 @@ from controller.vip_allocator import DeadEntropyProvider, HostRecord
 
 from s2_fleet_sim import FleetSim
 from test_dead_v2_lanes import SECRET, _KeyProvider, _fleet, _host, _vip_cfg
-from controller.dead.epoch import EpochKeyService, HMACKeySchedule, secret_id
+from dead.service.epochs import EpochKeyService, HMACKeySchedule, secret_id
 from controller.vip_allocator import CoordinationSplit, VIPPool
 
 UNREACHABLE = "http://127.0.0.1:9"     # discard port: connection refused
@@ -703,7 +703,7 @@ def _wait_for(predicate, timeout):
 
 
 def test_reseeder_death_is_reported():
-    from controller.dead.server import dead_health
+    from dead.service.app import dead_health
     reseeder = _failing_reseeder(fail_from=4)
     reseeder.start_periodic()
     try:
@@ -745,7 +745,7 @@ DEAD_PORT = 8014
 def live_dead():
     env = dict(os.environ, PYTHONPATH=os.getcwd(), DEAD_LEASE_TTL_S="3", DEAD_LEASE_STALE_S="1")
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "controller.dead.server:app",
+        [sys.executable, "-m", "uvicorn", "dead.service.app:app",
          "--port", str(DEAD_PORT), "--host", "127.0.0.1"],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     url = f"http://127.0.0.1:{DEAD_PORT}"
@@ -766,7 +766,7 @@ def live_dead():
 def live_dead_failing_reseeder():
     env = dict(os.environ, PYTHONPATH=os.getcwd(), DEAD_TEST_KILL_RESEEDER_AFTER="3")
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "controller.dead.server:app",
+        [sys.executable, "-m", "uvicorn", "dead.service.app:app",
          "--port", str(DEAD_PORT + 1), "--host", "127.0.0.1"],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     url = f"http://127.0.0.1:{DEAD_PORT + 1}"

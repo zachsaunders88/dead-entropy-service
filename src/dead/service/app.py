@@ -25,7 +25,7 @@ import time
 import secrets
 
 from .emn import EntropyMixingNetwork
-from .epoch import EpochKeyService, HashChainKeySchedule, HMACKeySchedule
+from .epochs import EpochKeyService, HashChainKeySchedule, HMACKeySchedule
 from .leases import LaneLeaseTable, LeaseError
 from .reseeder import Reseeder
 

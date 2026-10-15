@@ -28,7 +28,7 @@ class VIPConfig(BaseModel):
     quarantine_s: Optional[float] = Field(None, description="Hold-off for addresses entering a lane; default derived from the mutation interval")
     startup_timeout_s: float = Field(10.0, description="How long startup waits for DEAD before refusing to start")
     mutation_jitter_s: Optional[float] = Field(None, description="Per-host firing jitter R: each host fires at last + I + U[0, R] (S3; see MutationScheduler). Default 0.25 x mutation_interval (E10b); 0 keeps the legacy shared poll")
-    expected_secret_id: Optional[str] = Field(None, description="Pinned id of the fleet's epoch secret (python -m controller.dead.epoch --secret-id); startup fails if DEAD's differs")
+    expected_secret_id: Optional[str] = Field(None, description="Pinned id of the fleet's epoch secret (python -m dead.service.epochs --secret-id); startup fails if DEAD's differs")
 
 class ControllerConfig(BaseModel):
     port: int = 8080

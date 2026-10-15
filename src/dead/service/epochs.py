@@ -37,7 +37,7 @@ keys from the same secret (two sidecar DEADs with their own random secrets,
 say), which otherwise splits the fleet with every check passing. Operators can
 compute the id to pin in controller config with
 
-    python -m controller.dead.epoch --secret-id <hex secret>
+    python -m dead.service.epochs --secret-id <hex secret>
 """
 
 import hashlib

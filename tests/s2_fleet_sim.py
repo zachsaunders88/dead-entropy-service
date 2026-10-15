@@ -54,8 +54,8 @@ import random
 from collections import Counter
 from typing import Dict, List, Optional
 
-from controller.dead.epoch import HMACKeySchedule
-from controller.dead.leases import LaneLeaseTable
+from dead.service.epochs import HMACKeySchedule
+from dead.service.leases import LaneLeaseTable
 from controller.health import DeadHealth
 from controller.membership import LaneLease, LocalLeaseTransport
 from controller.mutation import WAKE_CAP_S, MutationScheduler

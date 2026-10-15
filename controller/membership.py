@@ -55,7 +55,7 @@ class LocalLeaseTransport:
         self.reachable = True
 
     def _call(self, fn, *args, **kwargs):
-        from controller.dead.leases import LeaseError
+        from dead.service.leases import LeaseError
         if not self.reachable:
             raise RuntimeError("DEAD lease service unavailable (simulated)")
         try:

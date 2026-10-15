@@ -21,7 +21,7 @@ import pytest
 import requests
 
 from controller.app import build_vip_pool, default_quarantine_s
-from controller.dead.epoch import (
+from dead.service.epochs import (
     EpochKeyService, HashChainKeySchedule, HMACKeySchedule, chain_step, epoch_index,
 )
 from controller.lanes import DriftingLanePartition, KeyedStream
@@ -111,7 +111,7 @@ def test_hash_chain_reveals_past_keys_but_not_future_ones():
 
 
 def test_default_schedule_is_hmac(monkeypatch):
-    from controller.dead.server import _build_epoch_service
+    from dead.service.app import _build_epoch_service
     monkeypatch.delenv("DEAD_EPOCH_SCHEDULE", raising=False)
     monkeypatch.setenv("DEAD_EPOCH_SECRET", SECRET.hex())
     assert isinstance(_build_epoch_service().schedule, HMACKeySchedule)
@@ -377,7 +377,7 @@ def live_dead():
     env = dict(os.environ, PYTHONPATH=os.getcwd(), DEAD_EPOCH_SECRET=SECRET.hex(),
                DEAD_EPOCH_LENGTH_S="2")
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "controller.dead.server:app",
+        [sys.executable, "-m", "uvicorn", "dead.service.app:app",
          "--port", str(DEAD_PORT), "--host", "127.0.0.1"],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     url = f"http://127.0.0.1:{DEAD_PORT}"
