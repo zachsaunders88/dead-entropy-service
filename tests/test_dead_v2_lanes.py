@@ -1,6 +1,6 @@
 """
 DEAD v2.0: clock-aligned epoch keys (controller/dead/epoch.py) and drifting-lane
-allocation (controller/lanes.py, VIPPool.configure_lanes).
+allocation (dead/coord/partition.py, VIPPool.configure_lanes).
 
 The central property is the one v1.1 lacks: replicas never select the same
 address, whatever their local in_use_map and history_by_host contain and
@@ -24,7 +24,8 @@ from controller.app import build_vip_pool, default_quarantine_s
 from dead.service.epochs import (
     EpochKeyService, HashChainKeySchedule, HMACKeySchedule, chain_step, epoch_index,
 )
-from controller.lanes import DriftingLanePartition, KeyedStream
+from dead.coord.partition import DriftingLanePartition
+from dead.coord.stream import KeyedStream
 from controller.vip_allocator import (
     DeadEntropyProvider, EntropyProvider, HostRecord, StandardRandomProvider, VIPPool,
 )

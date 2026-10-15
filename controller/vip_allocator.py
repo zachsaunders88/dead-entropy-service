@@ -10,7 +10,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
 
-from controller.lanes import MAX_KEY_SPAN, DriftingLanePartition
+from dead.coord.partition import MAX_KEY_SPAN, DriftingLanePartition
 
 logger = logging.getLogger("vip_allocator")
 
@@ -605,7 +605,7 @@ class VIPPool:
                 # Seed a PRNG with the epoch Key to get a deterministic shuffle for this window.
                 # random.Random(str) seeds from SHA-512 of the string, so the seed is stable,
                 # but shuffle() isn't promised stable across Python versions. Kept as is only
-                # so published v1.1 results reproduce; lanes use controller.lanes.KeyedStream.
+                # so published v1.1 results reproduce; lanes use dead.coord.stream.KeyedStream.
                 r_perm = random.Random(epoch_key)
                 
                 # Shuffle the candidate list deterministically for this epoch
