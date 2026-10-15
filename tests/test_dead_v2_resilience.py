@@ -49,12 +49,14 @@ from dead.service.reseeder import Reseeder
 from controller.health import DeadHealth
 from controller.membership import LaneLease, LeaseConflict, LocalLeaseTransport
 from controller.mutation import MutationScheduler
-from controller.vip_allocator import DeadEntropyProvider, HostRecord
+from dead.client.providers import DeadEntropyProvider
+from dead.coord.pool import HostRecord
 
 from s2_fleet_sim import FleetSim
 from test_dead_v2_lanes import SECRET, _KeyProvider, _fleet, _host, _vip_cfg
 from dead.service.epochs import EpochKeyService, HMACKeySchedule, secret_id
-from controller.vip_allocator import CoordinationSplit, VIPPool
+from dead.client.providers import CoordinationSplit
+from dead.coord.pool import VIPPool
 
 UNREACHABLE = "http://127.0.0.1:9"     # discard port: connection refused
 
@@ -102,7 +104,7 @@ def _restored_host():
 
 
 def test_startup_refuses_to_run_without_dead():
-    from controller.vip_allocator import VIPPool
+    from dead.coord.pool import VIPPool
     health = DeadHealth()
     pool = VIPPool("10.0.1.0/28", entropy_provider=DeadEntropyProvider(UNREACHABLE))
     scheduler = MutationScheduler(pool, [_restored_host()], health=health, startup_timeout_s=0.6)
@@ -113,7 +115,7 @@ def test_startup_refuses_to_run_without_dead():
 
 
 def test_startup_waits_for_dead_then_starts():
-    from controller.vip_allocator import VIPPool
+    from dead.coord.pool import VIPPool
     health = DeadHealth()
     pool = VIPPool("10.0.1.0/28", entropy_provider=_FlakyDead(failures=2))
     scheduler = MutationScheduler(pool, [_restored_host()], health=health, startup_timeout_s=5)
@@ -252,7 +254,7 @@ class _Clock:
 
 
 def _leased_pool(seed, cidr="10.0.9.0/26", lanes=4):
-    from controller.vip_allocator import VIPPool
+    from dead.coord.pool import VIPPool
     pool = VIPPool(cidr, reuse_timeout_s=2, entropy_provider=_KeyProvider(HMACKeySchedule(SECRET), seed),
                    coordination_scope="lease-test")
     pool.configure_lanes(lanes, epoch_length_s=30.0, quarantine_s=33.5, leased=True)
@@ -445,7 +447,7 @@ def test_clock_jump_triggers_restore():
 
 
 def test_restore_failure_is_signalled_not_blocking():
-    from controller.vip_allocator import VIPPool as Pool
+    from dead.coord.pool import VIPPool as Pool
     health = DeadHealth()
     pool = Pool("10.0.1.0/28", entropy_provider=DeadEntropyProvider(UNREACHABLE))
     scheduler = MutationScheduler(pool, [_restored_host()], health=health, startup_timeout_s=10)
@@ -836,7 +838,7 @@ def test_restore_redraw_desynchronises_a_co_located_clone(seed):
 def test_per_host_scheduler_still_reports_a_lost_dead_within_a_wake():
     # Per-host mode calls DEAD for the wake delay; otherwise an outage would
     # show only at the next mutation, up to I + R later.
-    from controller.vip_allocator import VIPPool as Pool
+    from dead.coord.pool import VIPPool as Pool
     health = DeadHealth()
     provider = DeadEntropyProvider(UNREACHABLE, health=health)
     pool = Pool("10.0.1.0/28", entropy_provider=SecretsProvider_for_test())
@@ -857,5 +859,5 @@ def test_per_host_scheduler_still_reports_a_lost_dead_within_a_wake():
 
 
 def SecretsProvider_for_test():
-    from controller.vip_allocator import SecretsProvider
+    from dead.client.providers import SecretsProvider
     return SecretsProvider()

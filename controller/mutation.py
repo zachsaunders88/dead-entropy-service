@@ -2,7 +2,7 @@ import time
 import threading
 import logging
 from typing import Callable, Dict, List, Optional
-from controller.vip_allocator import HostRecord, VIPPool
+from dead.coord.pool import HostRecord, VIPPool
 from common.logger import setup_logger
 
 logger = setup_logger("mutation_scheduler")

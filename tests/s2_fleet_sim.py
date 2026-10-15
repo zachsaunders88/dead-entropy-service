@@ -59,7 +59,8 @@ from dead.service.leases import LaneLeaseTable
 from controller.health import DeadHealth
 from controller.membership import LaneLease, LocalLeaseTransport
 from controller.mutation import WAKE_CAP_S, MutationScheduler
-from controller.vip_allocator import EntropyProvider, HostRecord, VIPPool
+from dead.client.providers import EntropyProvider
+from dead.coord.pool import HostRecord, VIPPool
 
 SCOPE = "fleet-sim"
 SECONDS = 1 / 30                     # one controller second in interval units

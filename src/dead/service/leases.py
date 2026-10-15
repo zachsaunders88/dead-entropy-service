@@ -28,7 +28,7 @@ and two clones restored from one snapshot share a replica ID and so a lane
             now + ttl_s + stale_s.
 
   mismatch  A replica's coordination fingerprint (secret id, pool and lane
-            parameters, controller/vip_allocator.py) differs from the one the
+            parameters, dead/coord/pool.py) differs from the one the
             scope's current holders presented. It would compute different
             lanes and collide, so it is refused a lane. The scope's
             fingerprint resets once no lane is held.

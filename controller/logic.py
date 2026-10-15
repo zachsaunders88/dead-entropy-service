@@ -3,7 +3,7 @@ import time
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
 
-from controller.vip_allocator import HostRecord, VIPPool
+from dead.coord.pool import HostRecord, VIPPool
 from common.logger import setup_logger
 
 logger = setup_logger("controller_logic")

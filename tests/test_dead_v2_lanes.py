@@ -26,9 +26,8 @@ from dead.service.epochs import (
 )
 from dead.coord.partition import DriftingLanePartition
 from dead.coord.stream import KeyedStream
-from controller.vip_allocator import (
-    DeadEntropyProvider, EntropyProvider, HostRecord, StandardRandomProvider, VIPPool,
-)
+from dead.client.providers import DeadEntropyProvider, EntropyProvider, StandardRandomProvider
+from dead.coord.pool import HostRecord, VIPPool
 
 SECRET = bytes(range(32))
 SCOPE = "test-v2"

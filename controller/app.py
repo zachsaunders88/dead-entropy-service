@@ -6,7 +6,7 @@ from typing import List
 
 from common.config import load_config, AppConfig
 from common.logger import setup_logger
-from controller.vip_allocator import HostRecord, VIPPool
+from dead.coord.pool import HostRecord, VIPPool
 from controller.logic import ControllerLogic
 from controller.mutation import MAX_POLL_GAP_S, MutationScheduler
 from controller.health import DeadHealth
@@ -152,16 +152,16 @@ def init_controller(cfg_path: str):
     # Initialize Entropy Provider
     entropy_source = config.controller.vip.entropy_source
     if entropy_source == "dead":
-        from controller.vip_allocator import DeadEntropyProvider
+        from dead.client.providers import DeadEntropyProvider
         entropy_provider = DeadEntropyProvider(server_url=config.controller.vip.dead_server_url,
                                                health=health)
         logger.info(f"Using DEAD entropy provider at {config.controller.vip.dead_server_url}")
     elif entropy_source == "secrets":
-        from controller.vip_allocator import SecretsProvider
+        from dead.client.providers import SecretsProvider
         entropy_provider = SecretsProvider()
         logger.info("Using SECRETS entropy provider (secure)")
     else:
-        from controller.vip_allocator import StandardRandomProvider
+        from dead.client.providers import StandardRandomProvider
         entropy_provider = StandardRandomProvider()
         logger.info("Using STANDARD RANDOM entropy provider (insecure)")
 
