@@ -377,7 +377,7 @@ def live_dead():
     env = dict(os.environ, PYTHONPATH=os.getcwd(), DEAD_EPOCH_SECRET=SECRET.hex(),
                DEAD_EPOCH_LENGTH_S="2")
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "dead.service.app:app",
+        [sys.executable, "-m", "uvicorn", "--factory", "dead.service.app:create_app",
          "--port", str(DEAD_PORT), "--host", "127.0.0.1"],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     url = f"http://127.0.0.1:{DEAD_PORT}"

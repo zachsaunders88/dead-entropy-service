@@ -13,7 +13,7 @@ dependencies = ["cryptography"]
 service = ["fastapi", "uvicorn"]
 client = ["requests"]
 examples = ["flask", "pyyaml", "pydantic"]
-dev = ["dead-entropy-service[service,client,examples]", "pytest"]
+dev = ["dead-entropy-service[service,client,examples]", "pytest", "httpx2"]
 
 [project.scripts]
 dead-service = "dead.service.__main__:main"

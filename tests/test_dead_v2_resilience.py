@@ -747,7 +747,7 @@ DEAD_PORT = 8014
 def live_dead():
     env = dict(os.environ, PYTHONPATH=os.getcwd(), DEAD_LEASE_TTL_S="3", DEAD_LEASE_STALE_S="1")
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "dead.service.app:app",
+        [sys.executable, "-m", "uvicorn", "--factory", "dead.service.app:create_app",
          "--port", str(DEAD_PORT), "--host", "127.0.0.1"],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     url = f"http://127.0.0.1:{DEAD_PORT}"
@@ -768,7 +768,7 @@ def live_dead():
 def live_dead_failing_reseeder():
     env = dict(os.environ, PYTHONPATH=os.getcwd(), DEAD_TEST_KILL_RESEEDER_AFTER="3")
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "dead.service.app:app",
+        [sys.executable, "-m", "uvicorn", "--factory", "dead.service.app:create_app",
          "--port", str(DEAD_PORT + 1), "--host", "127.0.0.1"],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     url = f"http://127.0.0.1:{DEAD_PORT + 1}"
