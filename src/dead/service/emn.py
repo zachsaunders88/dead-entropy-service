@@ -3,6 +3,7 @@ import hmac
 import os
 import random
 import threading
+from typing import Optional
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -22,7 +23,7 @@ class EntropyMixingNetwork:
 
     STATE_LEN = 32
 
-    def __init__(self, initial_seed: bytes = None, paper_mode_xor=False):
+    def __init__(self, initial_seed: Optional[bytes] = None, paper_mode_xor=False):
         """
         Initialize parameters and attributes
             :param prng: defines the CSPRNG used for main entropy source
@@ -43,7 +44,7 @@ class EntropyMixingNetwork:
         self._state = bytearray(self._hkdf_derive(initial_seed, salt=None, info=b"EMN-seed"))
         self.counter = 0
 
-    def _hkdf_derive(self, ikm: bytes, salt: bytes = None, info: bytes = b"EMN"):
+    def _hkdf_derive(self, ikm: bytes, salt: Optional[bytes] = None, info: bytes = b"EMN"):
         """
         Main Mixing mechanism driven by HKDF; called in state transitions
             Lower-level mixer used by injection function
@@ -87,7 +88,7 @@ class EntropyMixingNetwork:
         """Whitening / output function O = HMAC(state, R) using SHA256."""
         return hmac.new(state_bytes, r_bytes, hashlib.sha256).digest()
 
-    def next(self, context: bytes = None) -> bytes:
+    def next(self, context: Optional[bytes] = None) -> bytes:
         """
         Generate next 256-bit ouput O per algorithm:
             1. R <- PRNG.getrandbits(256)

@@ -76,6 +76,7 @@ class KeySchedule:
     """Maps (scope, epoch) to a key. Subclasses must be deterministic."""
 
     name = "?"
+    secret: bytes
 
     def key(self, scope: str, epoch: int) -> str:
         raise NotImplementedError

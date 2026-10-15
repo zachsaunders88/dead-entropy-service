@@ -31,12 +31,12 @@ class VIPPool:
         self,
         pool_cidr: str,
         reuse_timeout_s: int = 60,
-        entropy_provider: EntropyProvider = None,
+        entropy_provider: Optional[EntropyProvider] = None,
         max_history_len: int = 1000,
-        replica_id: str = None,
-        coordination_scope: str = None,
+        replica_id: Optional[str] = None,
+        coordination_scope: Optional[str] = None,
     ):
-        self.network = ipaddress.ip_network(pool_cidr)
+        self.network: Optional[ipaddress.IPv4Network | ipaddress.IPv6Network] = ipaddress.ip_network(pool_cidr)
         # Exclude network and broadcast addresses
         self.available_vips = [str(ip) for ip in self.network.hosts()]
         self._init_common(reuse_timeout_s, entropy_provider, max_history_len, replica_id, coordination_scope)
@@ -46,10 +46,10 @@ class VIPPool:
         cls,
         candidates: List[str],
         reuse_timeout_s: int = 60,
-        entropy_provider: EntropyProvider = None,
+        entropy_provider: Optional[EntropyProvider] = None,
         max_history_len: int = 1000,
-        replica_id: str = None,
-        coordination_scope: str = None,
+        replica_id: Optional[str] = None,
+        coordination_scope: Optional[str] = None,
     ):
         """
         Build a pool from an explicit candidate list rather than a CIDR.
@@ -78,10 +78,10 @@ class VIPPool:
     def _init_common(
         self,
         reuse_timeout_s: int,
-        entropy_provider: EntropyProvider,
+        entropy_provider: Optional[EntropyProvider],
         max_history_len: int,
-        replica_id: str,
-        coordination_scope: str,
+        replica_id: Optional[str],
+        coordination_scope: Optional[str],
     ):
         """Setup shared by both construction paths, once available_vips is populated."""
         self.reuse_timeout_s = reuse_timeout_s
@@ -152,7 +152,7 @@ class VIPPool:
             index = None
         else:
             try:
-                index = int(self.replica_id)
+                index = int(self.replica_id)  # type: ignore[arg-type]
             except (TypeError, ValueError):
                 raise ValueError(f"replica_id must be an integer, got {self.replica_id!r}") from None
             if not 0 <= index < fleet_size:
@@ -201,7 +201,7 @@ class VIPPool:
         if self.coordination_split:
             raise CoordinationSplit(self.coordination_split)
         try:
-            keys = provider.get_epoch_keys(scope, start, end)
+            keys = provider.get_epoch_keys(scope, start, end)  # type: ignore[union-attr,attr-defined]
             dead_length = getattr(provider, "epoch_lengths", {}).get(scope)
             if dead_length is not None and abs(dead_length - self.epoch_length_s) > 1e-9:
                 raise CoordinationSplit(
@@ -240,7 +240,7 @@ class VIPPool:
         """
         if self.coordination_fp is None:
             epoch = math.floor(now / self.epoch_length_s)
-            self.lanes._ensure_keys(epoch, epoch)
+            self.lanes._ensure_keys(epoch, epoch)  # type: ignore[union-attr]
         if self.coordination_fp is None:  # keys were already cached
             self.coordination_fp = self._fingerprint()
         return self.coordination_fp
@@ -249,8 +249,8 @@ class VIPPool:
         """This replica's lane at time `now`, and the addresses in it still in quarantine."""
         epoch = math.floor(now / self.epoch_length_s)
         since = math.floor((now - self.quarantine_s) / self.epoch_length_s)
-        lane = self.lanes.lane(self.lane_index, epoch)
-        arrivals = self.lanes.recent_arrivals(self.lane_index, epoch, since)
+        lane = self.lanes.lane(self.lane_index, epoch)  # type: ignore[union-attr,arg-type]
+        arrivals = self.lanes.recent_arrivals(self.lane_index, epoch, since)  # type: ignore[union-attr,arg-type]
         quarantined = {a for a, t in arrivals.items() if now < t * self.epoch_length_s + self.quarantine_s}
         return lane, quarantined
 
@@ -372,7 +372,7 @@ class VIPPool:
         self._allocate_vip(host, vip)
         return vip
 
-    def choose_new_vip(self, host: HostRecord, now: float = None) -> str:
+    def choose_new_vip(self, host: HostRecord, now: Optional[float] = None) -> str:
         """
         Chooses a new vIP for a host, enforcing:
         1. No collision (not currently in use)
@@ -444,7 +444,7 @@ class VIPPool:
         self._allocate_vip(host, vip, now)
         return vip
 
-    def _allocate_vip(self, host: HostRecord, vip: str, now: float = None):
+    def _allocate_vip(self, host: HostRecord, vip: str, now: Optional[float] = None):
         self.in_use_map[vip] = host.host_id
         host.current_vip = vip
         host.history.append((vip, time.time() if now is None else now))

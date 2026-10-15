@@ -38,3 +38,8 @@ ignore = ["E741", "B905"]
 [tool.ruff.lint.per-file-ignores]
 "examples/ofrhm/config.py" = ["E501"]
 "tests/*" = ["E731"]
+
+[tool.mypy]
+python_version = "3.11"
+# client/ and the example come in phase 3
+files = ["src/dead/coord", "src/dead/service"]

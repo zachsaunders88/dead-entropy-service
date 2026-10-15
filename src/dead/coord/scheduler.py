@@ -1,7 +1,7 @@
 import logging
 import threading
 import time
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 from dead.coord.pool import HostRecord, VIPPool
 
@@ -50,9 +50,9 @@ class MutationScheduler:
         # explicit hook (request_restore: SIGUSR1 or POST /restore), and lease
         # fork detection (membership.LaneLease.on_fork), the slow backstop.
         self.restore_jump_s = restore_jump_s
-        self._last_clocks = None
-        self.pending_restore = None
-        self.restores = []
+        self._last_clocks: Optional[Tuple[float, float]] = None
+        self.pending_restore: Optional[str] = None
+        self.restores: List[Tuple[float, str]] = []
         # Firing times (S3). None: the legacy shared poll, every due host
         # fires at the first poll after last + I. All hosts on a replica then
         # share one poll process, and since each deadline restarts from the
@@ -79,7 +79,7 @@ class MutationScheduler:
         tag = getattr(self.vip_pool, "instance_tag", "")
         return {"context": f"{purpose}|{tag}" if tag else purpose}
 
-    def _start_offset(self, host: HostRecord, timeout_s: float = None) -> float:
+    def _start_offset(self, host: HostRecord, timeout_s: Optional[float] = None) -> float:
         """
         Random offset in [0, mutation_interval_s] for the S4c fix.
 
@@ -142,7 +142,7 @@ class MutationScheduler:
         ]
         return min(times) if times else None
 
-    def on_restore(self, now: float, reason: str, timeout_s: float = None):
+    def on_restore(self, now: float, reason: str, timeout_s: Optional[float] = None):
         """
         S4c fix: invalidate inherited snapshot deadlines.
         Without this, two clones restored from the same snapshot
@@ -171,7 +171,7 @@ class MutationScheduler:
         """Ask for on_restore at the next poll. Safe from a signal handler."""
         self.pending_restore = reason
 
-    def _check_restore(self, now: float, mono: float = None):
+    def _check_restore(self, now: float, mono: Optional[float] = None):
         reason = None
         if mono is not None:
             if self._last_clocks is not None:
@@ -217,7 +217,9 @@ class MutationScheduler:
             return now >= last_mutation + host.mutation_interval_s + self._fire_jitter(host)
         return now - last_mutation >= host.mutation_interval_s
 
-    def poll_once(self, now: float, mutate: Callable[[HostRecord], None] = None, mono: float = None):
+    def poll_once(
+        self, now: float, mutate: Optional[Callable[[HostRecord], None]] = None, mono: Optional[float] = None
+    ):
         """
         One scheduler poll: apply any restore trigger, renew the lane lease,
         mutate every host that is due, then withdraw any host whose address
@@ -281,7 +283,7 @@ class MutationScheduler:
     def mutate_host(self, host: HostRecord):
         self.mutate_host_at(host, None)
 
-    def mutate_host_at(self, host: HostRecord, now: float = None):
+    def mutate_host_at(self, host: HostRecord, now: Optional[float] = None):
         stamp = time.time() if now is None else now
         try:
             old_vip = host.current_vip

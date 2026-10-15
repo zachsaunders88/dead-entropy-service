@@ -26,7 +26,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from .emn import EntropyMixingNetwork
-from .epochs import EpochKeyService, HashChainKeySchedule, HMACKeySchedule
+from .epochs import EpochKeyService, HashChainKeySchedule, HMACKeySchedule, KeySchedule
 from .leases import LaneLeaseTable, LeaseError
 from .reseeder import Reseeder
 
@@ -74,6 +74,7 @@ def _build_epoch_service() -> EpochKeyService:
         source = "ephemeral"
         logger.warning("DEAD_EPOCH_SECRET unset: epoch keys are local to this instance")
     schedule_name = os.environ.get("DEAD_EPOCH_SCHEDULE", "hmac")
+    schedule: KeySchedule
     if schedule_name == "chain":
         schedule = HashChainKeySchedule(secret)
     elif schedule_name == "hmac":
@@ -121,7 +122,7 @@ def create_app() -> FastAPI:
                 raise RuntimeError("reseed failure injected by DEAD_TEST_KILL_RESEEDER_AFTER")
             _real_reseed(event_name, entropy)
 
-        reseeder.reseed_event = _failing_reseed
+        reseeder.reseed_event = _failing_reseed  # type: ignore[method-assign]
 
     epoch_service = _build_epoch_service()
 

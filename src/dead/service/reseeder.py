@@ -1,8 +1,10 @@
 import logging
+import random
 import secrets
 import threading
 import time
 import typing
+from typing import Optional
 
 from .emn import EntropyMixingNetwork
 
@@ -56,15 +58,16 @@ class Reseeder:
 
         # AUDITING ATTRIBUTES
         self.reseed_count = 0
-        self.last_reseed_ts = None
-        self.last_event = None
-        self.observed_intervals = []
+        self.last_reseed_ts: Optional[float] = None
+        self.last_event: Optional[str] = None
+        self.observed_intervals: typing.List[float] = []
         self.last_error = None
         self.last_error_ts = None
         self.restarts = 0
         self.max_restarts = max_restarts
         self.started_ts = None
 
+        self._jitter_rng: Optional[random.Random]
         if deterministic_for_tests:
             import random as _rand
 
@@ -83,7 +86,7 @@ class Reseeder:
                 raise ValueError("period_seconds must be set if jitter_frac is used")
             jitter_max = abs(self.period_seconds * float(self.jitter_frac))
         else:
-            jitter_max = float(self.jitter_max_seconds)
+            jitter_max = float(self.jitter_max_seconds)  # type: ignore[arg-type]
 
         if jitter_max <= 0:
             return 0.0
@@ -96,15 +99,15 @@ class Reseeder:
             r = secrets.randbelow(micros + 1) / 1_000_000
             return r
         else:
-            return self._jitter_rng.random() * jitter_max
+            return self._jitter_rng.random() * jitter_max  # type: ignore[union-attr]
 
     @property
     def stale_after_s(self) -> float:
         """Five worst-case periods without a reseed."""
         frac = self.jitter_frac
         if frac is None:
-            frac = (self.jitter_max_seconds or 0.0) / self.period_seconds
-        return 5 * self.period_seconds * (1 + frac)
+            frac = (self.jitter_max_seconds or 0.0) / self.period_seconds  # type: ignore[operator]
+        return 5 * self.period_seconds * (1 + frac)  # type: ignore[operator]
 
     @property
     def alive(self) -> bool:
@@ -176,7 +179,7 @@ class Reseeder:
                 del self.observed_intervals[: -MAX_INTERVALS_KEPT // 2]
             self.reseed_event("periodic")
 
-    def reseed_event(self, event_name: str, entropy: bytes = None):
+    def reseed_event(self, event_name: str, entropy: Optional[bytes] = None):
         """
         Trigger a reseed due to an event.
         If entropy is None and use_os_entropy==True, uses os.urandom.
@@ -184,7 +187,7 @@ class Reseeder:
         if entropy is None and self.use_os_entropy:
             self.emn.reseed_from_os()
         else:
-            self.emn.inject_entropy(entropy)
+            self.emn.inject_entropy(entropy)  # type: ignore[arg-type]
 
         # Auditing
         self.reseed_count += 1

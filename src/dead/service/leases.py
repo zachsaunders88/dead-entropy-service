@@ -78,7 +78,7 @@ class LaneLeaseTable:
         self._scopes: Dict[str, _Scope] = {}
         self._lock = threading.Lock()
 
-    def _scope(self, scope: str, lanes: int = None) -> _Scope:
+    def _scope(self, scope: str, lanes: Optional[int] = None) -> _Scope:
         state = self._scopes.get(scope)
         if state is None:
             if lanes is None:
