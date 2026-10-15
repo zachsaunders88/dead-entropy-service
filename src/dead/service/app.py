@@ -13,17 +13,17 @@ DEAD_TEST_KILL_RESEEDER_AFTER=n (tests only) makes every reseed after the
 n-th raise, to exercise the reseeder failure path end to end.
 """
 
+import base64
+import logging
+import os
+import secrets
+import time
 from contextlib import asynccontextmanager
+from threading import Lock
+from typing import Optional
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
-import base64
-from threading import Lock
-from typing import Optional
-import logging
-import os
-import time
-import secrets
 
 from .emn import EntropyMixingNetwork
 from .epochs import EpochKeyService, HashChainKeySchedule, HMACKeySchedule

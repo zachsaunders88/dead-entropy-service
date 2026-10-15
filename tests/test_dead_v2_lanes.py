@@ -20,14 +20,18 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-from examples.ofrhm.app import build_vip_pool, default_quarantine_s
-from dead.service.epochs import (
-    EpochKeyService, HashChainKeySchedule, HMACKeySchedule, chain_step, epoch_index,
-)
-from dead.coord.partition import DriftingLanePartition
-from dead.coord.stream import KeyedStream
 from dead.client.providers import DeadEntropyProvider, EntropyProvider, StandardRandomProvider
+from dead.coord.partition import DriftingLanePartition
 from dead.coord.pool import HostRecord, VIPPool
+from dead.coord.stream import KeyedStream
+from dead.service.epochs import (
+    EpochKeyService,
+    HashChainKeySchedule,
+    HMACKeySchedule,
+    chain_step,
+    epoch_index,
+)
+from examples.ofrhm.app import build_vip_pool, default_quarantine_s
 
 SECRET = bytes(range(32))
 SCOPE = "test-v2"
@@ -413,6 +417,6 @@ def test_live_daemon_serves_aligned_keys_and_coordinates_replicas(live_dead):
         pool.configure_lanes(fleet_size=4, epoch_length_s=2, quarantine_s=3.0)
         pools.append(pool)
     hosts = [_host(r) for r in range(4)]
-    for step in range(3):
+    for _ in range(3):
         picks = [pool.choose_new_vip(h, time.time()) for pool, h in zip(pools, hosts)]
         assert len(set(picks)) == len(picks)

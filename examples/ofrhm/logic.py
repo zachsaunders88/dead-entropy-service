@@ -1,7 +1,5 @@
-import logging
-import time
-from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
+from typing import List, Optional
 
 from dead.coord.pool import HostRecord, VIPPool
 from examples.ofrhm.logger import setup_logger
@@ -22,12 +20,12 @@ class ControllerLogic:
         self.hosts_by_id = {h.host_id: h for h in hosts}
         self.hosts_by_name = {h.name: h for h in hosts}
         self.hosts_by_rip = {h.real_ip: h for h in hosts}
-        
+
         # Admin allowlist for rIP access (source IPs)
         self.admin_allowlist: List[str] = []
 
     def get_host_by_vip(self, vip: str) -> Optional[HostRecord]:
-        # This is O(N) or needs a reverse map. 
+        # This is O(N) or needs a reverse map.
         # Since VIPPool has in_use_map (vip -> host_id), we can use that.
         host_id = self.vip_pool.in_use_map.get(vip)
         if host_id:
@@ -48,7 +46,7 @@ class ControllerLogic:
         Implements Algorithm 1 semantics.
         """
         logger.info(f"Packet-in: src={src_ip} dst={dst_ip}")
-        
+
         # Case 1: Destination is a vIP
         target_host = self.get_host_by_vip(dst_ip)
         if target_host:
@@ -56,9 +54,9 @@ class ControllerLogic:
             # Pin the vIP for this flow (effectively done by installing the rule with this specific vIP)
             pinned_vip = dst_ip
             real_ip = target_host.real_ip
-            
+
             logger.info(f"Flow allowed: {src_ip} -> {dst_ip} (vIP) mapped to {real_ip}")
-            
+
             return FlowActions(
                 allow=True,
                 inbound_dst_rewrite=real_ip,

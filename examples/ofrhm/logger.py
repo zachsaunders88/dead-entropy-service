@@ -1,7 +1,8 @@
-import logging
 import json
+import logging
 import sys
 from datetime import datetime
+
 
 class JSONFormatter(logging.Formatter):
     def format(self, record):
@@ -20,9 +21,9 @@ class JSONFormatter(logging.Formatter):
 def setup_logger(name: str, level: str = "INFO") -> logging.Logger:
     logger = logging.getLogger(name)
     logger.setLevel(level)
-    
+
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JSONFormatter())
     logger.addHandler(handler)
-    
+
     return logger

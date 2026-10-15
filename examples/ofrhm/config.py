@@ -1,6 +1,8 @@
+from typing import Optional
+
 import yaml
 from pydantic import BaseModel, Field
-from typing import List, Optional
+
 
 class HostConfig(BaseModel):
     count: int = Field(..., description="Number of hosts to simulate")

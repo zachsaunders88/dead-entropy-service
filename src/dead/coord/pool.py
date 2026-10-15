@@ -1,10 +1,10 @@
+import hashlib
 import ipaddress
+import json
 import logging
 import math
 import random
 import time
-import hashlib
-import json
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
 
@@ -26,7 +26,7 @@ class HostRecord:
 
 
 class VIPPool:
-    def __init__(self, pool_cidr: str, reuse_timeout_s: int = 60, entropy_provider: EntropyProvider = None, 
+    def __init__(self, pool_cidr: str, reuse_timeout_s: int = 60, entropy_provider: EntropyProvider = None,
                  max_history_len: int = 1000, replica_id: str = None, coordination_scope: str = None):
         self.network = ipaddress.ip_network(pool_cidr)
         # Exclude network and broadcast addresses
@@ -129,7 +129,7 @@ class VIPPool:
             try:
                 index = int(self.replica_id)
             except (TypeError, ValueError):
-                raise ValueError(f"replica_id must be an integer, got {self.replica_id!r}")
+                raise ValueError(f"replica_id must be an integer, got {self.replica_id!r}") from None
             if not 0 <= index < fleet_size:
                 raise ValueError(f"replica_id {index} outside 0..{fleet_size - 1}")
         if quarantine_s < 0 or quarantine_s > 64 * epoch_length_s:
@@ -326,10 +326,10 @@ class VIPPool:
             self._allocate_vip(host, vip, now)
             return vip
         candidates = [vip for vip in self.available_vips if vip not in self.in_use_map]
-        
+
         if not candidates:
             raise RuntimeError("No available vIPs in the pool")
-            
+
         vip = self.entropy_provider.choice(candidates, context=self._context(host))
         self._allocate_vip(host, vip)
         return vip
@@ -354,13 +354,13 @@ class VIPPool:
         for vip in self.available_vips:
             if vip in self.in_use_map:
                 continue
-            
+
             # Check reuse history for this host
             if self._is_recently_used(host.host_id, vip, now):
                 continue
-                
+
             candidates.append(vip)
-            
+
         if not candidates:
             raise RuntimeError(f"No valid vIPs available for host {host.host_id}")
 
@@ -368,34 +368,34 @@ class VIPPool:
         if self.coordination_scope and self.replica_id and hasattr(self.entropy_provider, "get_epoch_key"):
             try:
                 epoch_key = self.entropy_provider.get_epoch_key(self.coordination_scope)
-                
+
                 # Seed a PRNG with the epoch Key to get a deterministic shuffle for this window.
                 # random.Random(str) seeds from SHA-512 of the string, so the seed is stable,
                 # but shuffle() isn't promised stable across Python versions. Kept as is only
                 # so published v1.1 results reproduce; lanes use dead.coord.stream.KeyedStream.
                 r_perm = random.Random(epoch_key)
-                
+
                 # Shuffle the candidate list deterministically for this epoch
                 # We sort first to ensure stability before shuffle
                 candidates = sorted(candidates)
                 r_perm.shuffle(candidates)
-                
+
                 # Select index based on Replica ID
                 # Effectively partitions the shuffled pool
                 try:
                     # If replica_id is numeric (explicit rank), use it directly
                     # This guarantees non-collision if configured correctly (0, 1, 2...)
                     slot_idx = int(self.replica_id) % len(candidates)
-                    
+
                 except (ValueError, TypeError):
                     # Fallback to hash, which suffers from Birthday Paradox in small pools
                     slot_idx = hash(self.replica_id) % len(candidates)
-                    
+
                 vip = candidates[slot_idx]
-                
+
                 self._allocate_vip(host, vip, now)
                 return vip
-                
+
             except Exception as e:
                 # Fail-loud: a coordination failure must abort the allocation
                 # rather than revert to an uncoordinated draw, which would
@@ -429,7 +429,7 @@ class VIPPool:
     def _is_recently_used(self, host_id: str, vip: str, now: float) -> bool:
         if host_id not in self.history_by_host:
             return False
-            
+
         for used_vip, released_at in self.history_by_host[host_id]:
             if used_vip == vip:
                 if now - released_at < self.reuse_timeout_s:

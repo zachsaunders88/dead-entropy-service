@@ -13,7 +13,7 @@ dependencies = ["cryptography"]
 service = ["fastapi", "uvicorn"]
 client = ["requests"]
 examples = ["flask", "pyyaml", "pydantic"]
-dev = ["dead-entropy-service[service,client,examples]", "pytest", "httpx2"]
+dev = ["dead-entropy-service[service,client,examples]", "pytest", "httpx2", "pytest-cov", "ruff", "mypy"]
 
 [project.scripts]
 dead-service = "dead.service.__main__:main"
@@ -25,3 +25,16 @@ packages = ["src/dead"]
 testpaths = ["tests"]
 # examples/ and the sim helpers are imported as top level modules
 pythonpath = [".", "tests/sim"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
+# O and l follow the paper's notation. zip strict would change behaviour, look at it in phase 3
+ignore = ["E741", "B905"]
+
+[tool.ruff.lint.per-file-ignores]
+"examples/ofrhm/config.py" = ["E501"]
+"tests/*" = ["E731"]

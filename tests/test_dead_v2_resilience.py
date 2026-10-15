@@ -41,22 +41,19 @@ import time
 
 import pytest
 import requests
+from s2_fleet_sim import FleetSim
+from test_dead_v2_lanes import SECRET, _fleet, _host, _KeyProvider, _vip_cfg
 
-from examples.ofrhm.app import build_vip_pool
-from dead.service.emn import EntropyMixingNetwork
-from dead.service.leases import LaneLeaseTable, LeaseError
-from dead.service.reseeder import Reseeder
 from dead.client.health import DeadHealth
 from dead.client.lease import LaneLease, LeaseConflict, LocalLeaseTransport
+from dead.client.providers import CoordinationSplit, DeadEntropyProvider
+from dead.coord.pool import HostRecord, VIPPool
 from dead.coord.scheduler import MutationScheduler
-from dead.client.providers import DeadEntropyProvider
-from dead.coord.pool import HostRecord
-
-from s2_fleet_sim import FleetSim
-from test_dead_v2_lanes import SECRET, _KeyProvider, _fleet, _host, _vip_cfg
+from dead.service.emn import EntropyMixingNetwork
 from dead.service.epochs import EpochKeyService, HMACKeySchedule, secret_id
-from dead.client.providers import CoordinationSplit
-from dead.coord.pool import VIPPool
+from dead.service.leases import LaneLeaseTable, LeaseError
+from dead.service.reseeder import Reseeder
+from examples.ofrhm.app import build_vip_pool
 
 UNREACHABLE = "http://127.0.0.1:9"     # discard port: connection refused
 

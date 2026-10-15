@@ -26,7 +26,7 @@ sees it within one scheduler poll.
 import logging
 import threading
 from collections import Counter
-from typing import Dict, Optional, Set
+from typing import Dict, Optional
 
 logger = logging.getLogger("dead_health")
 

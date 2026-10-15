@@ -1,10 +1,10 @@
 import logging
+import secrets
 import threading
-import os
 import time
 import typing
+
 from .emn import EntropyMixingNetwork
-import secrets
 
 logger = logging.getLogger("dead.reseeder")
 
@@ -84,7 +84,7 @@ class Reseeder:
             jitter_max = abs(self.period_seconds * float(self.jitter_frac))
         else:
             jitter_max = float(self.jitter_max_seconds)
-        
+
         if jitter_max <= 0:
             return 0.0
 
@@ -161,7 +161,7 @@ class Reseeder:
             sleep_time = base + jitter
             if sleep_time < self.min_interval_seconds:
                 sleep_time = self.min_interval_seconds
-            
+
             deadline = time.monotonic() + sleep_time
             while True:
                 remaining = deadline - time.monotonic()

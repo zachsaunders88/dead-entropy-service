@@ -1,8 +1,8 @@
+import abc
 import logging
 import random
-import time
 import secrets
-import abc
+import time
 from typing import Dict, List, Optional
 
 logger = logging.getLogger("vip_allocator")
@@ -31,14 +31,15 @@ class StandardRandomProvider(EntropyProvider):
 class SecretsProvider(EntropyProvider):
     def choice(self, seq, **kwargs):
         return secrets.choice(seq)
-    
+
     def get_jitter(self, base_seconds: float, jitter_fraction: float = 0.5,
                    allow_fallback: bool = True, context: Optional[str] = None) -> float:
         jitter_max = base_seconds * jitter_fraction
         # Secrets doesn't have a simple 'random float' method, so we improvise
         # Randbelow returns int [0, n). We use microseconds for precision.
-        if jitter_max <= 0: return base_seconds
-        
+        if jitter_max <= 0:
+            return base_seconds
+
         micros = int(jitter_max * 1_000_000)
         rand_micros = secrets.randbelow(micros + 1)
         return base_seconds + (rand_micros / 1_000_000.0)
@@ -56,7 +57,7 @@ class WeakBootProvider(EntropyProvider):
 
     def choice(self, seq, **kwargs):
         return self.rng.choice(seq)
-        
+
     def get_jitter(self, base_seconds: float, jitter_fraction: float = 0.5,
                    allow_fallback: bool = True, context: Optional[str] = None) -> float:
         jitter_max = base_seconds * jitter_fraction
@@ -116,30 +117,30 @@ class DeadEntropyProvider(EntropyProvider):
     def choice(self, seq, **kwargs):
         if not seq:
             raise IndexError("Cannot choose from an empty sequence")
-        
+
         # Check for context in kwargs
         context = kwargs.get("context")
-        
+
         # We need an index from 0 to len(seq) - 1
         # We ask DEAD for enough bits to cover this range.
-        # But DEAD's API provides 'bits' or 'n bytes'. 
+        # But DEAD's API provides 'bits' or 'n bytes'.
         # Simpler approach: Ask for a 64-bit integer (usually enough for any list)
         # and use modulo.
-        # Ideally: Rejection sampling or scaled float, but modulo is fine for POC 
+        # Ideally: Rejection sampling or scaled float, but modulo is fine for POC
         # if the random space is much larger than len(seq).
-        
+
         try:
             params = {"bits": 64}
             if context:
                 params["context"] = context
-                
+
             data = self._get_json("/entropy_int", params, 1.0)
             rand_val = int(data["value"])
-            
+
             # Use modulo to pick index
             idx = rand_val % len(seq)
             return seq[idx]
-            
+
         except Exception as e:
             # In a real DEAD setup, we might want to FAIL CLOSED or retry.
             # For now, raise to demonstrate it's not silent fallback (S5)
@@ -181,9 +182,9 @@ class DeadEntropyProvider(EntropyProvider):
         controllers draw different delays).
         """
         jitter_max = base_seconds * jitter_fraction
-        if jitter_max <= 0: 
+        if jitter_max <= 0:
             return base_seconds
-            
+
         try:
             # We fetch a random integer (e.g., 32 bits) and normalize it
             params = {"bits": 32}
@@ -191,7 +192,7 @@ class DeadEntropyProvider(EntropyProvider):
                 params["context"] = context
             rand_val = int(self._get_json("/entropy_int", params, 0.5)["value"])
             max_val = (1 << 32) - 1
-            
+
             # Normalize to [0, 1]
             rand_float = rand_val / max_val
         except Exception as e:

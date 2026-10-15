@@ -10,12 +10,13 @@ import os
 import random
 from pathlib import Path
 
+from s2_fleet_sim import FleetSim
+
 from dead.client.providers import EntropyProvider
 from dead.coord.partition import DriftingLanePartition
 from dead.coord.pool import HostRecord, VIPPool
 from dead.service.epochs import EpochKeyService, HashChainKeySchedule, HMACKeySchedule, secret_id
 from dead.service.leases import LaneLeaseTable, LeaseError
-from s2_fleet_sim import FleetSim
 
 GOLDEN = Path(__file__).parent / "golden" / "v2_behaviour.json"
 SECRET = bytes(range(32))
@@ -73,7 +74,7 @@ def _pool():
         for h in hosts:
             # not assign_initial_vip, that one reads the wall clock
             picks.append(pool.choose_new_vip(h, now))
-        for step in range(6):
+        for _ in range(6):
             now += 1.3
             for h in hosts:
                 picks.append(pool.choose_new_vip(h, now))
@@ -114,8 +115,8 @@ def _sim():
         sim = FleetSim(n=24, lanes=4, m=2, seed=7, dead_placement=placement, restore_signal=signal)
         for r in ("a", "b", "c"):
             sim.join(r)
-        acc = sim.run(6.0, events=[(2.0, lambda: sim.clone("a", "a2")), (3.0, lambda: sim.leave("b")),
-                                   (3.5, lambda: sim.crash("c")), (4.0, lambda: sim.join("d"))])
+        acc = sim.run(6.0, events=[(2.0, lambda s=sim: s.clone("a", "a2")), (3.0, lambda s=sim: s.leave("b")),
+                                   (3.5, lambda s=sim: s.crash("c")), (4.0, lambda s=sim: s.join("d"))])
         out[f"{placement}/{signal}"] = dict(
             acc=acc,
             replicas={n: dict(times=r.mutation_times, vips=[h.current_vip for h in r.hosts],

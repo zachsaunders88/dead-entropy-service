@@ -1,16 +1,16 @@
 import signal
 import threading
 import time
-from flask import Flask, request, jsonify
-from typing import List
 
-from examples.ofrhm.config import load_config, AppConfig
-from examples.ofrhm.logger import setup_logger
-from dead.coord.pool import HostRecord, VIPPool
-from examples.ofrhm.logic import ControllerLogic
-from dead.coord.scheduler import MAX_POLL_GAP_S, MutationScheduler
+from flask import Flask, jsonify, request
+
 from dead.client.health import DeadHealth
 from dead.client.lease import LaneLease
+from dead.coord.pool import HostRecord, VIPPool
+from dead.coord.scheduler import MAX_POLL_GAP_S, MutationScheduler
+from examples.ofrhm.config import AppConfig, load_config
+from examples.ofrhm.logger import setup_logger
+from examples.ofrhm.logic import ControllerLogic
 
 app = Flask(__name__)
 logger = setup_logger("controller_app")
@@ -131,7 +131,7 @@ def init_controller(cfg_path: str):
     global logic, scheduler, config, health, lease
     config = load_config(cfg_path)
     health = DeadHealth()
-    
+
     # Initialize Hosts
     hosts = []
     for i in range(config.controller.hosts.count):
@@ -141,7 +141,7 @@ def init_controller(cfg_path: str):
         base_ip = config.controller.hosts.subnet.split('/')[0]
         prefix = ".".join(base_ip.split('.')[:3])
         real_ip = f"{prefix}.{i+1}"
-        
+
         host = HostRecord(
             host_id=f"h{i+1}",
             name=f"host-{i+1}",
@@ -150,7 +150,7 @@ def init_controller(cfg_path: str):
             mutation_interval_s=config.controller.vip.mutation_interval
         )
         hosts.append(host)
-    
+
     # Initialize Entropy Provider
     entropy_source = config.controller.vip.entropy_source
     if entropy_source == "dead":
@@ -198,12 +198,12 @@ def packet_in():
     data = request.json
     src_ip = data.get('src_ip')
     dst_ip = data.get('dst_ip')
-    
+
     if not src_ip or not dst_ip:
         return jsonify({"error": "Missing src_ip or dst_ip"}), 400
-        
+
     actions = logic.handle_packet_in(src_ip, dst_ip)
-    
+
     return jsonify({
         "allow": actions.allow,
         "inbound_dst_rewrite": actions.inbound_dst_rewrite,
@@ -215,7 +215,7 @@ def dns_resolve():
     hostname = request.args.get('name')
     if not hostname:
         return jsonify({"error": "Missing name parameter"}), 400
-        
+
     vip = logic.resolve_dns(hostname)
     if vip:
         return jsonify({"ip": vip, "ttl": 5}) # Short TTL
@@ -260,6 +260,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--config', required=True, help='Path to config file')
     args = parser.parse_args()
-    
+
     init_controller(args.config)
     app.run(port=config.controller.port, debug=False, use_reloader=False)

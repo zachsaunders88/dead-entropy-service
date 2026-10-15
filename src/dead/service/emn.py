@@ -1,11 +1,12 @@
-import os
-import threading
-import time
-import hmac
 import hashlib
+import hmac
+import os
 import random
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+import threading
+
 from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
 
 class EMNError (Exception):
     pass

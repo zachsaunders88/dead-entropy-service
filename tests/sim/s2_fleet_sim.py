@@ -54,13 +54,13 @@ import random
 from collections import Counter
 from typing import Dict, List, Optional
 
-from dead.service.epochs import HMACKeySchedule
-from dead.service.leases import LaneLeaseTable
 from dead.client.health import DeadHealth
 from dead.client.lease import LaneLease, LocalLeaseTransport
-from dead.coord.scheduler import WAKE_CAP_S, MutationScheduler
 from dead.client.providers import EntropyProvider
 from dead.coord.pool import HostRecord, VIPPool
+from dead.coord.scheduler import WAKE_CAP_S, MutationScheduler
+from dead.service.epochs import HMACKeySchedule
+from dead.service.leases import LaneLeaseTable
 
 SCOPE = "fleet-sim"
 SECONDS = 1 / 30                     # one controller second in interval units

@@ -1,7 +1,8 @@
-import time
-import threading
 import logging
+import threading
+import time
 from typing import Callable, Dict, List, Optional
+
 from dead.coord.pool import HostRecord, VIPPool
 
 logger = logging.getLogger("mutation_scheduler")
