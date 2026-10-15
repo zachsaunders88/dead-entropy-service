@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "dead-entropy-service"
+version = "0.1.0.dev0"
+description = "Coordinated, unpredictable randomness for replicated systems (DEAD v2.0)"
+requires-python = ">=3.11"
+dependencies = ["cryptography"]
+
+[project.optional-dependencies]
+service = ["fastapi", "uvicorn"]
+client = ["requests"]
+examples = ["flask", "pyyaml", "pydantic"]
+dev = ["dead-entropy-service[service,client,examples]", "pytest"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/dead"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
