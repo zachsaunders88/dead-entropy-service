@@ -15,6 +15,9 @@ client = ["requests"]
 examples = ["flask", "pyyaml", "pydantic"]
 dev = ["dead-entropy-service[service,client,examples]", "pytest"]
 
+[project.scripts]
+dead-service = "dead.service.__main__:main"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/dead"]
 

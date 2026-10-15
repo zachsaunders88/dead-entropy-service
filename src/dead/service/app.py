@@ -1,4 +1,3 @@
-# src/dead/server.py
 """
 DEAD HTTP service.
 
@@ -253,7 +252,7 @@ def serve_forever(host="127.0.0.1", port=8000):
     import uvicorn
 
     uvicorn.run(
-        "dead.server:app",
+        "dead.service.app:app",
         host=host,
         port=port,
         reload=False,
