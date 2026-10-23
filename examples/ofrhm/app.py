@@ -6,7 +6,7 @@ from flask import Flask, jsonify, request
 
 from dead.client.health import Health
 from dead.client.lease import LaneLease
-from dead.coord.scheduler import MAX_POLL_GAP_S, MutationScheduler
+from dead.coord.scheduler import MAX_POLL_GAP_S, JitteredScheduler
 from examples.ofrhm.config import AppConfig, load_config
 from examples.ofrhm.logger import setup_logger
 from examples.ofrhm.logic import ControllerLogic
@@ -25,12 +25,12 @@ from examples.ofrhm.wiring import (  # noqa: F401
 app = Flask(__name__)
 logger = setup_logger("controller_app")
 # library logs plainly now, keep the scheduler on json stdout like before
-setup_logger("mutation_scheduler")
+setup_logger("dead.coord.scheduler")
 setup_logger("controller_wiring")
 
 # Globals
 logic: ControllerLogic = None
-scheduler: MutationScheduler = None
+scheduler: JitteredScheduler = None
 config: AppConfig = None
 health: Health = None
 lease: LaneLease = None
@@ -93,13 +93,13 @@ def init_controller(cfg_path: str):
 
     # Initialize Logic and Scheduler
     logic = ControllerLogic(vip_pool, hosts)
-    scheduler = MutationScheduler(
+    scheduler = JitteredScheduler(
         vip_pool,
         hosts,
         health=health,
         lease=lease,
         startup_timeout_s=config.controller.vip.startup_timeout_s,
-        mutation_jitter_s=mutation_jitter_s(config.controller.vip),
+        jitter_s=mutation_jitter_s(config.controller.vip),
     )
     # Restore triggers beyond the scheduler's own clock-jump check: lease fork
     # detection (backstop), SIGUSR1 and POST /restore for platform restore hooks.

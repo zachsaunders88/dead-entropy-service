@@ -13,9 +13,10 @@ from helpers import SECRET, UNREACHABLE, _Clock, _fleet, _host, _KeyProvider, _l
 
 from dead.client.health import Health
 from dead.client.lease import LaneLease
-from dead.client.providers import DeadEntropyProvider
+from dead.client.providers import DeadEntropyProvider, SecretsProvider
 from dead.client.transport import LocalDead
-from dead.coord.scheduler import MutationScheduler
+from dead.coord.pool import CoordinatedPool, Holder
+from dead.coord.scheduler import JitteredScheduler
 from dead.service.epochs import HMACKeySchedule
 from dead.service.leases import LaneLeaseTable
 from examples.ofrhm.pool import HostRecord, VIPPool
@@ -49,7 +50,7 @@ def test_startup_refuses_to_run_without_dead():
 
     health = Health()
     pool = VIPPool("10.0.1.0/28", entropy_provider=DeadEntropyProvider(UNREACHABLE))
-    scheduler = MutationScheduler(pool, [_restored_host()], health=health, startup_timeout_s=0.6)
+    scheduler = JitteredScheduler(pool, [_restored_host()], health=health, startup_timeout_s=0.6)
     with pytest.raises(RuntimeError, match="refusing to start"):
         scheduler.start()
     assert scheduler.thread is None and not scheduler.running
@@ -61,7 +62,7 @@ def test_startup_waits_for_dead_then_starts():
 
     health = Health()
     pool = VIPPool("10.0.1.0/28", entropy_provider=_FlakyDead(failures=2))
-    scheduler = MutationScheduler(pool, [_restored_host()], health=health, startup_timeout_s=5)
+    scheduler = JitteredScheduler(pool, [_restored_host()], health=health, startup_timeout_s=5)
     scheduler.start()
     try:
         assert scheduler.running
@@ -78,8 +79,8 @@ def test_host_is_withdrawn_before_its_address_can_be_taken_and_restored_after():
     get_keys = provider.get_epoch_keys
     health = Health()
     host = HostRecord("h1", "host-1", "10.0.0.1", "s1", 30)
-    scheduler = MutationScheduler(pool, [host], health=health)
-    poll = lambda t: scheduler.poll_once(t, mutate=lambda h: scheduler.mutate_host_at(h, t))
+    scheduler = JitteredScheduler(pool, [host], health=health)
+    poll = lambda t: scheduler.poll_once(t, fire=lambda h: scheduler.fire_at(h, t))
 
     poll(3_000.0)  # epoch 100
     held = host.current_vip
@@ -107,13 +108,13 @@ def _running_scheduler(seed=0):
     pool = VIPPool("10.0.1.0/28", entropy_provider=_KeyProvider(HMACKeySchedule(SECRET), seed))
     host = HostRecord("h1", "host-1", "10.0.0.1", "s1", 30)
     pool._allocate_vip(host, "10.0.1.3", 1_000.0)
-    return MutationScheduler(pool, [host])
+    return JitteredScheduler(pool, [host])
 
 
 def _first_fire(scheduler, start):
     """First poll time (0.1 s grid) at which the host is due."""
     t = start
-    while not scheduler._due(scheduler.hosts[0], t):
+    while not scheduler._due(scheduler.holders[0], t):
         t += 0.1
     return round(t, 1)
 
@@ -123,7 +124,7 @@ def test_on_restore_redraws_deadlines():
     clone = copy.deepcopy(original)
     # Restored copies are identical: same deadline.
     assert _first_fire(original, 1_005.0) == _first_fire(clone, 1_005.0)
-    clone.vip_pool.entropy_provider.rng = random.Random(99)  # a DEAD draw the original did not make
+    clone.pool.provider.rng = random.Random(99)  # a DEAD draw the original did not make
     for s in (original, clone):
         s.on_restore(1_010.0, "hook")
     assert _first_fire(original, 1_010.0) != _first_fire(clone, 1_010.0)
@@ -132,15 +133,15 @@ def test_on_restore_redraws_deadlines():
 
 def test_clock_jump_triggers_restore():
     scheduler = _running_scheduler()
-    scheduler.poll_once(1_001.0, mutate=lambda h: None, mono=50.0)
-    scheduler.poll_once(1_002.0, mutate=lambda h: None, mono=51.0)  # steady
+    scheduler.poll_once(1_001.0, fire=lambda h: None, mono=50.0)
+    scheduler.poll_once(1_002.0, fire=lambda h: None, mono=51.0)  # steady
     assert scheduler.restores == []
-    scheduler.poll_once(1_012.0, mutate=lambda h: None, mono=52.0)  # wall +10 s, mono +1 s
+    scheduler.poll_once(1_012.0, fire=lambda h: None, mono=52.0)  # wall +10 s, mono +1 s
     assert [r for _, r in scheduler.restores] == ["clock_jump"]
-    scheduler.poll_once(1_013.0, mutate=lambda h: None, mono=53.0)
+    scheduler.poll_once(1_013.0, fire=lambda h: None, mono=53.0)
     assert len(scheduler.restores) == 1
     scheduler.request_restore("hook")  # SIGUSR1, POST /restore
-    scheduler.poll_once(1_014.0, mutate=lambda h: None, mono=54.0)
+    scheduler.poll_once(1_014.0, fire=lambda h: None, mono=54.0)
     assert [r for _, r in scheduler.restores] == ["clock_jump", "hook"]
 
 
@@ -149,7 +150,7 @@ def test_restore_failure_is_signalled_not_blocking():
 
     health = Health()
     pool = Pool("10.0.1.0/28", entropy_provider=DeadEntropyProvider(UNREACHABLE))
-    scheduler = MutationScheduler(pool, [_restored_host()], health=health, startup_timeout_s=10)
+    scheduler = JitteredScheduler(pool, [_restored_host()], health=health, startup_timeout_s=10)
     scheduler.request_restore("hook")
     started = time.monotonic()
     scheduler._check_restore(time.time())
@@ -186,8 +187,8 @@ def test_per_host_scheduler_still_reports_a_lost_dead_within_a_wake():
     pool = Pool("10.0.1.0/28", entropy_provider=SecretsProvider_for_test())
     host = HostRecord("h1", "host-1", "10.0.0.1", "s1", 30)
     pool._allocate_vip(host, "10.0.1.3", time.time())  # next due in about 30 s
-    scheduler = MutationScheduler(pool, [host], health=health, mutation_jitter_s=7.5)
-    scheduler.host_jitter[host.host_id] = 0.0
+    scheduler = JitteredScheduler(pool, [host], health=health, jitter_s=7.5)
+    scheduler.holder_jitter[host.host_id] = 0.0
     pool.entropy_provider = provider  # DEAD lost after placement
     scheduler.running = True
     thread = threading.Thread(target=scheduler._loop, daemon=True)
@@ -204,3 +205,22 @@ def SecretsProvider_for_test():
     from dead.client.providers import SecretsProvider
 
     return SecretsProvider()
+
+
+def test_draw_callback_acts_on_each_new_item():
+    pool = CoordinatedPool([f"port-{p}" for p in range(9000, 9010)], reuse_window_s=0, provider=SecretsProvider())
+    rebound = []
+
+    def draw(holder, now):
+        item = pool.draw(holder, now)
+        rebound.append((holder.id, item))  # stands for rebinding a listener
+        return item
+
+    holders = [Holder("listener-a", 5), Holder("listener-b", 5)]
+    scheduler = JitteredScheduler(pool, holders, draw=draw)
+    scheduler.poll_once(100.0, fire=lambda h: scheduler.fire_at(h, 100.0))
+    assert [h for h, _ in rebound] == ["listener-a", "listener-b"]
+    scheduler.poll_once(103.0, fire=lambda h: scheduler.fire_at(h, 103.0))  # not due yet
+    assert len(rebound) == 2
+    scheduler.poll_once(105.0, fire=lambda h: scheduler.fire_at(h, 105.0))
+    assert len(rebound) == 4 and all(h.item == item for h, (_, item) in zip(holders, rebound[2:], strict=True))

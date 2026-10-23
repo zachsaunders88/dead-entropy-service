@@ -8,7 +8,7 @@ from helpers import OTHER_SECRET, SECRET, _host, _InProcessDead, _service
 
 from dead.client.health import Health
 from dead.client.providers import CoordinationSplit
-from dead.coord.scheduler import MutationScheduler
+from dead.coord.scheduler import JitteredScheduler
 from examples.ofrhm.pool import HostRecord, VIPPool
 
 
@@ -20,8 +20,8 @@ def test_secret_change_fails_closed():
     pool.configure_lanes(3, epoch_length_s=30.0, quarantine_s=33.5)
     health = Health()
     host = HostRecord("h1", "host-1", "10.0.0.1", "s1", 30)
-    scheduler = MutationScheduler(pool, [host], health=health)
-    poll = lambda t: scheduler.poll_once(t, mutate=lambda h: scheduler.mutate_host_at(h, t))
+    scheduler = JitteredScheduler(pool, [host], health=health)
+    poll = lambda t: scheduler.poll_once(t, fire=lambda h: scheduler.fire_at(h, t))
     poll(3_000.0)
     assert host.current_vip and pool.coordination_fp
 

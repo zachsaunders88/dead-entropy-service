@@ -2,7 +2,7 @@
 Event-driven fleet simulator for DEAD v2.0 membership and fail-loud behaviour.
 
 Every replica runs the controller's own code on a simulated clock:
-MutationScheduler.poll_once (lease renewal, due mutations, withdrawal),
+JitteredScheduler.poll_once (lease renewal, due mutations, withdrawal),
 CoordinatedPool lane allocation, and LaneLease over a LocalDead
 to a shared LaneLeaseTable. Only time, DEAD reachability and the epoch-key
 source are simulated.
@@ -35,11 +35,11 @@ not separate them.
 
 A clone resumes the original's sleeping scheduler, so its first poll falls at
 the original's next poll time, and poll gaps are drawn from each replica's
-own provider (with its instance tag), as MutationScheduler._loop draws them.
+own provider (with its instance tag), as JitteredScheduler._loop draws them.
 restore_signal picks which S4c restore trigger reaches the clone:
   none        no trigger
   clock_jump  the clone's wall clock jumps against its monotonic clock
-              (MutationScheduler restore_jump_s heuristic)
+              (JitteredScheduler restore_jump_s heuristic)
   hook        a platform restore hook (SIGUSR1 / POST /restore)
   lease       only lease fork detection (on_fork), on both copies
 
@@ -60,7 +60,7 @@ from dead.client.providers import EntropyProvider
 from dead.client.transport import LocalDead
 from dead.coord.params import CoordinationParams
 from dead.coord.pool import CoordinatedPool, Holder
-from dead.coord.scheduler import WAKE_CAP_S, MutationScheduler
+from dead.coord.scheduler import WAKE_CAP_S, JitteredScheduler
 from dead.service.epochs import HMACKeySchedule
 from dead.service.leases import LaneLeaseTable
 
@@ -74,7 +74,7 @@ MUTATION_JITTER = 0.25  # R = I/4, the controller default
 WAKE_CAP = WAKE_CAP_S * SECONDS
 LEASE_TTL = 3.0  # 90 s
 LEASE_STALE = 10 * SECONDS  # 10 s
-RESTORE_JUMP = 2 * SECONDS  # MutationScheduler restore_jump_s
+RESTORE_JUMP = 2 * SECONDS  # JitteredScheduler restore_jump_s
 RESTORE_PAUSE = 2.0  # wall-clock jump seen by a restored clone
 
 
@@ -153,14 +153,14 @@ class SimReplica:
         self.started_at = sim.now
 
     def _make_scheduler(self):
-        self.scheduler = MutationScheduler(
+        self.scheduler = JitteredScheduler(
             self.pool,
             self.hosts,
             health=self.health,
             lease=self.lease,
             withdraw_unsafe=self.sim.withdraw,
             poll_gap_s=POLL_GAP,
-            mutation_jitter_s=self.sim.mutation_jitter or None,
+            jitter_s=self.sim.mutation_jitter or None,
             restore_jump_s=RESTORE_JUMP,
         )
         if self.lease is not None and self.sim.restore_signal == "lease":
@@ -168,7 +168,7 @@ class SimReplica:
 
     def next_poll_gap(self) -> float:
         if self.sim.mutation_jitter:
-            # As MutationScheduler._loop: next due host, or U[0.5, 1.0] s from DEAD.
+            # As JitteredScheduler._loop: next due host, or U[0.5, 1.0] s from DEAD.
             cap = self.provider.get_jitter(WAKE_CAP / 2, 1.0, **self.scheduler._context("poll"))
             due = self.scheduler.next_due()
             now = self.sim.now
@@ -178,7 +178,7 @@ class SimReplica:
     def _mutate(self, host, now):
         placed = host.item is not None
         before = host.item
-        self.scheduler.mutate_host_at(host, now)
+        self.scheduler.fire_at(host, now)
         if host.item is not None and host.item != before:
             self.mutation_times[self.hosts.index(host)].append(now)
         if not placed and host.item is not None:
@@ -190,7 +190,7 @@ class SimReplica:
             host.history[-1] = (vip, t - self.sim.rng.random())
 
     def poll(self, now):
-        self.scheduler.poll_once(now, mutate=lambda h: self._mutate(h, now), mono=now + self.mono_offset)
+        self.scheduler.poll_once(now, fire=lambda h: self._mutate(h, now), mono=now + self.mono_offset)
 
     def set_reachable(self, reachable: bool):
         self.provider.reachable = reachable
@@ -221,7 +221,7 @@ class SimReplica:
         twin._make_scheduler()
         # The clone resumes the snapshot's scheduler state.
         twin.scheduler._last_clocks = self.scheduler._last_clocks
-        twin.scheduler.host_jitter = {hid + "c": j for hid, j in self.scheduler.host_jitter.items()}
+        twin.scheduler.holder_jitter = {hid + "c": j for hid, j in self.scheduler.holder_jitter.items()}
         twin.mono_offset = self.mono_offset
         if self.sim.restore_signal == "clock_jump":
             twin.mono_offset -= RESTORE_PAUSE

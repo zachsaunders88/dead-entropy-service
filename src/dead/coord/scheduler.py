@@ -1,3 +1,9 @@
+"""
+JitteredScheduler: moves each holder to a new item at last + I + J, with J
+drawn from DEAD, renews the lane lease, withdraws holders whose items can no
+longer be shown safe, and redraws every deadline on restore (S4c).
+"""
+
 import logging
 import threading
 import time
@@ -5,39 +11,43 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from dead.coord.pool import CoordinatedPool, Holder
 
-logger = logging.getLogger("mutation_scheduler")
+logger = logging.getLogger(__name__)
 
 # Longest gap between two polls: _loop sleeps get_jitter(1.0, 0.5), at most
-# 1.5 s, plus a margin for DEAD round trips during a poll. (Per-host mode
+# 1.5 s, plus a margin for DEAD round trips during a poll. (Per-holder mode
 # wakes at least every WAKE_CAP_S, so the same bound holds.)
 MAX_POLL_GAP_S = 1.5 + 1.0
 WAKE_CAP_S = 1.0
 
 
-class MutationScheduler:
+class JitteredScheduler:
     def __init__(
         self,
-        vip_pool: CoordinatedPool,
-        hosts: List[Holder],
+        pool: CoordinatedPool,
+        holders: List[Holder],
         health=None,
         lease=None,
         startup_timeout_s: float = 10.0,
         withdraw_unsafe: bool = True,
         poll_gap_s: float = MAX_POLL_GAP_S,
         restore_jump_s: float = 2.0,
-        mutation_jitter_s: Optional[float] = None,
+        jitter_s: Optional[float] = None,
+        draw: Optional[Callable[[Holder, Optional[float]], object]] = None,
     ):
-        self.vip_pool = vip_pool
-        self.hosts = hosts
+        self.pool = pool
+        self.holders = holders
+        # What firing does: move the holder to a new item. Defaults to
+        # pool.draw; wrap it to act on the new item (rebind a listener, say).
+        self.draw = draw if draw is not None else pool.draw
         self.running = False
-        self.thread = None
+        self.thread: Optional[threading.Thread] = None
         # DEAD v2.0 fail-loud design (dead/client/health.py): health records
-        # failures and withdrawals; lease is a membership.LaneLease when lanes
-        # are leased; startup waits this long for DEAD before refusing to start.
+        # failures and withdrawals; lease is a LaneLease when lanes are
+        # leased; startup waits this long for DEAD before refusing to start.
         self.health = health
         self.lease = lease
         self.startup_timeout_s = startup_timeout_s
-        # Withdraw hosts whose addresses can no longer be shown safe (lanes).
+        # Withdraw holders whose items can no longer be shown safe (lanes).
         # Disabling it exists only to measure what withdrawal prevents.
         self.withdraw_unsafe = withdraw_unsafe
         # Longest gap between polls; withdrawal happens this far ahead of the
@@ -47,49 +57,49 @@ class MutationScheduler:
         # event, so start() alone never sees it. Triggers: a jump between the
         # wall clock and the monotonic clock larger than restore_jump_s (a
         # heuristic: hypervisors differ in how they correct guest time), an
-        # explicit hook (request_restore: SIGUSR1 or POST /restore), and lease
-        # fork detection (membership.LaneLease.on_fork), the slow backstop.
+        # explicit hook (request_restore: SIGUSR1 or POST /restore, say), and
+        # lease fork detection (LaneLease.on_fork), the slow backstop.
         self.restore_jump_s = restore_jump_s
         self._last_clocks: Optional[Tuple[float, float]] = None
         self.pending_restore: Optional[str] = None
         self.restores: List[Tuple[float, str]] = []
-        # Firing times (S3). None: the legacy shared poll, every due host
-        # fires at the first poll after last + I. All hosts on a replica then
+        # Firing times (S3). None: the legacy shared poll, every due holder
+        # fires at the first poll after last + I. All holders of a member then
         # share one poll process, and since each deadline restarts from the
-        # poll it fired at, hosts that once fire together stay together: the
+        # poll it fired at, holders that once fire together stay together: the
         # schedules collapse into a few clusters within an hour (E10), and
-        # watching one host shows when the others mutate. With
-        # mutation_jitter_s = R, each host fires at its own last + I + J,
-        # J ~ U[0, R] drawn from DEAD per mutation, and _loop sleeps until the
-        # next such time (at most WAKE_CAP_S, so leases and withdrawal keep
-        # their cadence). The longest mutation gap is then I + R plus one wake,
-        # which the lane quarantine must cover (app.default_quarantine_s).
-        self.mutation_jitter_s = mutation_jitter_s
-        self.host_jitter: Dict[str, float] = {}
+        # watching one holder shows when the others move. With jitter_s = R,
+        # each holder fires at its own last + I + J, J ~ U[0, R] drawn from
+        # DEAD per draw, and _loop sleeps until the next such time (at most
+        # WAKE_CAP_S, so leases and withdrawal keep their cadence). The
+        # longest gap between draws is then I + R plus one wake, which the
+        # lane quarantine must cover (CoordinationParams.max_gap_s).
+        self.jitter_s = jitter_s
+        self.holder_jitter: Dict[str, float] = {}
 
     def _context(self, purpose: str) -> dict:
         """
         DEAD context for a scheduler draw: its purpose, plus the lease's
-        instance tag. With DEAD cloned alongside the controller (and the
-        kernel generator too), two copies get equal outputs for requests with
-        equal context. Separating purposes means a restore redraw on one copy
+        instance tag. With DEAD cloned alongside the member (and the kernel
+        generator too), two copies get equal outputs for requests with equal
+        context. Separating purposes means a restore redraw on one copy
         cannot coincide with an ordinary request on the other and put them
         back in step; the tag separates them for good once each has a lease.
         """
-        tag = getattr(self.vip_pool, "instance_tag", "")
+        tag = getattr(self.pool, "instance_tag", "")
         return {"context": f"{purpose}|{tag}" if tag else purpose}
 
-    def _start_offset(self, host: Holder, timeout_s: Optional[float] = None) -> float:
+    def _start_offset(self, holder: Holder, timeout_s: Optional[float] = None) -> float:
         """
-        Random offset in [0, mutation_interval_s] for the S4c fix.
+        Random offset in [0, interval_s] for the S4c fix.
 
         This runs on restore, exactly when a clone may share the kernel
         generator's state with its original, so a provider that could fall
         over to the OS CSPRNG (DEAD) is not allowed to: it retries DEAD for
         timeout_s (startup_timeout_s by default) and then raises.
         """
-        provider = self.vip_pool.provider
-        interval = host.interval_s
+        provider = self.pool.provider
+        interval = holder.interval_s
         if timeout_s is None:
             timeout_s = self.startup_timeout_s
         if not getattr(provider, "remote", False):
@@ -116,51 +126,45 @@ class MutationScheduler:
                 self.health.success("start_offset", time.time())
             return offset
 
-    def _fire_jitter(self, host: Holder) -> float:
-        """This host's J for its current deadline (0 in shared-poll mode)."""
-        if not self.mutation_jitter_s:
+    def _fire_jitter(self, holder: Holder) -> float:
+        """This holder's J for its current deadline (0 in shared-poll mode)."""
+        if not self.jitter_s:
             return 0.0
-        j = self.host_jitter.get(host.id)
+        j = self.holder_jitter.get(holder.id)
         if j is None:
-            R = self.mutation_jitter_s
+            R = self.jitter_s
             # Falls over to the OS CSPRNG with a recorded signal, as poll jitter does.
-            j = self.vip_pool.provider.get_jitter(R, jitter_fraction=1.0, **self._context(f"fire:{host.id}")) - R
-            self.host_jitter[host.id] = j
+            j = self.pool.provider.get_jitter(R, jitter_fraction=1.0, **self._context(f"fire:{holder.id}")) - R
+            self.holder_jitter[holder.id] = j
         return j
 
     def next_due(self) -> Optional[float]:
-        """Earliest time a host falls due (per-host mode), or None."""
+        """Earliest time a holder falls due (per-holder mode), or None."""
         times = [
             h.history[-1][1] + h.interval_s + self._fire_jitter(h)
-            for h in self.hosts
+            for h in self.holders
             if h.history and h.item is not None
         ]
         return min(times) if times else None
 
     def on_restore(self, now: float, reason: str, timeout_s: Optional[float] = None):
         """
-        S4c fix: invalidate inherited snapshot deadlines.
-        Without this, two clones restored from the same snapshot
-        share an identical host.history[-1][1] timestamp and fire
-        their first post-resume mutation at the exact same moment.
-        Drawing an independent random offset per host per clone
-        ensures divergence immediately after resume.
-        Raises if DEAD stays unreachable for timeout_s.
+        S4c fix: invalidate inherited snapshot deadlines. Without this, two
+        clones restored from the same snapshot share every holder's last draw
+        time and fire their first draw after resume at the same moment. An
+        independent random offset per holder per clone makes them diverge at
+        once. Raises if DEAD stays unreachable for timeout_s.
         """
-        for host in self.hosts:
-            if host.history:
-                offset = self._start_offset(host, timeout_s)
-
-                # Back-date last mutation timestamp by offset.
-                # _loop() computes: elapsed = now - last_mutation_ts
-                # Independent offsets → independent elapsed values
-                # → first mutations fire at different times.
-                last_vip, _ = host.history[-1]
-                host.history[-1] = (last_vip, now - offset)
-            self.host_jitter.pop(host.id, None)
+        for holder in self.holders:
+            if holder.history:
+                offset = self._start_offset(holder, timeout_s)
+                # back-date the last draw, so the next one falls at a random point of the interval
+                last_item, _ = holder.history[-1]
+                holder.history[-1] = (last_item, now - offset)
+            self.holder_jitter.pop(holder.id, None)
         self.restores.append((now, reason))
         if reason != "start":
-            logger.warning(f"Restore detected ({reason}): mutation deadlines redrawn")
+            logger.warning(f"Restore detected ({reason}): deadlines redrawn")
 
     def request_restore(self, reason: str = "hook"):
         """Ask for on_restore at the next poll. Safe from a signal handler."""
@@ -195,99 +199,96 @@ class MutationScheduler:
         self.running = True
         self.thread = threading.Thread(target=self._loop, daemon=True)
         self.thread.start()
-        logger.info("Mutation scheduler started")
+        logger.info("Scheduler started")
 
     def stop(self):
         self.running = False
         if self.thread:
             self.thread.join()
-        logger.info("Mutation scheduler stopped")
+        logger.info("Scheduler stopped")
 
-    def _due(self, host: Holder, now: float) -> bool:
-        if host.item is None and getattr(self.vip_pool, "lanes", None) is not None:
+    def _due(self, holder: Holder, now: float) -> bool:
+        if holder.item is None and getattr(self.pool, "lanes", None) is not None:
             return True  # withdrawn or never placed: retry every poll
-        last_mutation = host.history[-1][1] if host.history else 0.0
-        if self.mutation_jitter_s:
+        last = holder.history[-1][1] if holder.history else 0.0
+        if self.jitter_s:
             # Same expression as next_due, so a wake at that time fires.
-            return now >= last_mutation + host.interval_s + self._fire_jitter(host)
-        return now - last_mutation >= host.interval_s
+            return now >= last + holder.interval_s + self._fire_jitter(holder)
+        return now - last >= holder.interval_s
 
-    def poll_once(self, now: float, mutate: Optional[Callable[[Holder], None]] = None, mono: Optional[float] = None):
+    def poll_once(self, now: float, fire: Optional[Callable[[Holder], None]] = None, mono: Optional[float] = None):
         """
         One scheduler poll: apply any restore trigger, renew the lane lease,
-        mutate every host that is due, then withdraw any host whose address
-        can no longer be shown safe. `mutate` defaults to self.mutate_host
-        (wall clock); simulations pass a function that mutates at their own
-        `now`. `mono` is the monotonic clock read alongside `now`, for the
+        fire every holder that is due, then withdraw any holder whose item
+        can no longer be shown safe. `fire` defaults to self.fire (wall
+        clock); simulations pass a function that fires at their own `now`.
+        `mono` is the monotonic clock read alongside `now`, for the
         clock-jump restore check.
         """
-        if mutate is None:
-            mutate = self.mutate_host
+        if fire is None:
+            fire = self.fire
         self._check_restore(now, mono)
         if self.lease is not None:
-            self.lease.tick(now, self.hosts)
-        for host in self.hosts:
-            if self._due(host, now):
-                mutate(host)
+            self.lease.tick(now, self.holders)
+        for holder in self.holders:
+            if self._due(holder, now):
+                fire(holder)
         self.enforce_lane_safety(now)
 
     def enforce_lane_safety(self, now: float):
         """
-        Under lane coordination, a host may only keep an address while no
-        other replica can take it (VIPPool.safe_until). If this replica cannot
-        mutate the host in time (DEAD unreachable, lane exhausted), withdraw it
-        one poll before that deadline: an unreachable host is a visible
-        availability loss, a duplicate address is a silent S2 failure.
+        Under lane coordination, a holder may only keep an item while no
+        other member can take it (CoordinatedPool.safe_until). If this member
+        cannot move the holder in time (DEAD unreachable, lane exhausted),
+        withdraw it one poll before that deadline: a withdrawn holder is a
+        visible availability loss, a duplicate item is a silent S2 failure.
         """
-        if not self.withdraw_unsafe or getattr(self.vip_pool, "lanes", None) is None:
+        if not self.withdraw_unsafe or getattr(self.pool, "lanes", None) is None:
             return
-        for host in self.hosts:
-            if host.item and now + self.poll_gap_s >= self.vip_pool.safe_until(host):
-                self.vip_pool.withdraw(host, now)
+        for holder in self.holders:
+            if holder.item and now + self.poll_gap_s >= self.pool.safe_until(holder):
+                self.pool.withdraw(holder, now)
                 if self.health is not None:
-                    self.health.withdrawn(host.id, now, "item cannot be shown safe from other members")
+                    self.health.withdrawn(holder.id, now, "item cannot be shown safe from other members")
                 else:
-                    logger.critical(f"Holder {host.id} withdrawn: item cannot be shown safe")
+                    logger.critical(f"Holder {holder.id} withdrawn: item cannot be shown safe")
 
     def _loop(self):
-        # In a real system, we might use a priority queue or individual timers.
-        # For this logical sim, a simple loop checking all hosts is fine.
         while self.running:
             self.poll_once(time.time(), mono=time.monotonic())
 
-            if self.mutation_jitter_s:
-                # Per-host firing: wake when the next host is due, and in any
-                # case after U[0.5, 1.0] s drawn from DEAD. That draw is what
-                # keeps a DEAD outage visible within a wake (E8): without it,
-                # DEAD would be called only at mutations, up to I + R apart.
-                # Wakes that mutate nothing are not observable.
-                cap = time.time() + self.vip_pool.provider.get_jitter(
+            if self.jitter_s:
+                # Per-holder firing: wake when the next holder is due, and in
+                # any case after U[0.5, 1.0] s drawn from DEAD. That draw is
+                # what keeps a DEAD outage visible within a wake (E8): without
+                # it, DEAD would be called only at draws, up to I + R apart.
+                # Wakes that fire nothing are not observable.
+                cap = time.time() + self.pool.provider.get_jitter(
                     WAKE_CAP_S / 2, jitter_fraction=1.0, **self._context("poll")
                 )
                 due = self.next_due()
                 time.sleep(max(0.0, min(cap if due is None else due, cap) - time.time()))
                 continue
-            # Use Jittered Sleep from Entropy Provider (Fixes S3). Base=1.0s,
-            # Jitter=50% (0.0s to 0.5s additional delay). A DEAD provider falls
-            # over to the OS CSPRNG if DEAD is unreachable, and records it.
-            sleep_time = self.vip_pool.provider.get_jitter(1.0, jitter_fraction=0.5, **self._context("poll"))
+            # Shared poll every U[1.0, 1.5] s (S3). A DEAD provider falls over
+            # to the OS CSPRNG if DEAD is unreachable, and records it.
+            sleep_time = self.pool.provider.get_jitter(1.0, jitter_fraction=0.5, **self._context("poll"))
             time.sleep(sleep_time)
 
-    def mutate_host(self, host: Holder):
-        self.mutate_host_at(host, None)
+    def fire(self, holder: Holder):
+        self.fire_at(holder, None)
 
-    def mutate_host_at(self, host: Holder, now: Optional[float] = None):
+    def fire_at(self, holder: Holder, now: Optional[float] = None):
         stamp = time.time() if now is None else now
         try:
-            old_vip = host.item
-            new_vip = self.vip_pool.draw(host, now)
-            logger.info(f"Holder {host.id}: {old_vip} -> {new_vip}")
+            old = holder.item
+            new = self.draw(holder, now)
+            logger.info(f"Holder {holder.id}: {old} -> {new}")
         except Exception as e:
-            logger.error(f"Draw failed for holder {host.id}: {e}")
+            logger.error(f"Draw failed for holder {holder.id}: {e}")
             if self.health is not None:
                 self.health.failure("allocation", e, stamp)
             return
-        self.host_jitter.pop(host.id, None)  # fresh J for the next deadline
+        self.holder_jitter.pop(holder.id, None)  # fresh J for the next deadline
         if self.health is not None:
             self.health.success("allocation", stamp)
-            self.health.restored(host.id, stamp)
+            self.health.restored(holder.id, stamp)
