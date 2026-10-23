@@ -380,6 +380,15 @@ def test_controller_wiring_activates_coordination_or_fails_at_startup():
         build_vip_pool(_vip_cfg(replica_id="2", coordination_mode="slot"), StandardRandomProvider())
 
 
+def test_controller_wiring_builds_the_given_pool_class():
+    class HookedPool(VIPPool):
+        pass
+
+    provider = _KeyProvider(HMACKeySchedule(SECRET), 0)
+    pool = build_vip_pool(_vip_cfg(replica_id="2", fleet_size=5), provider, pool_cls=HookedPool)
+    assert type(pool) is HookedPool and pool.lanes is not None
+
+
 def _async_fleet_duplicates(k, m, T, cidr, intervals, seed):
     """
     Asynchronous fleet as in s2_local_state_divergence.run_async: each host

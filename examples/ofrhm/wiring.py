@@ -39,11 +39,12 @@ def default_quarantine_s(vip_cfg) -> float:
     return max_mutation_gap_s(vip_cfg) + 2 * vip_cfg.max_clock_skew_s
 
 
-def build_vip_pool(vip_cfg, entropy_provider) -> VIPPool:
+def build_vip_pool(vip_cfg, entropy_provider, pool_cls=VIPPool) -> VIPPool:
     """
     Build the pool, with S2 coordination when replica_id is configured or
     lanes are leased. Misconfigured coordination fails at startup rather than
-    running uncoordinated, which would silently reintroduce S2.
+    running uncoordinated, which would silently reintroduce S2. pool_cls lets
+    the network controller hook withdrawals (it must subclass VIPPool).
     """
     leased = vip_cfg.lane_assignment == "lease"
     if vip_cfg.lane_assignment not in ("static", "lease"):
@@ -51,7 +52,7 @@ def build_vip_pool(vip_cfg, entropy_provider) -> VIPPool:
     if leased and vip_cfg.coordination_mode != "lanes":
         raise ValueError("lane_assignment 'lease' requires coordination_mode 'lanes'")
     coordinated = vip_cfg.replica_id is not None or leased
-    pool = VIPPool(
+    pool = pool_cls(
         pool_cidr=vip_cfg.pool_cidr,
         reuse_timeout_s=vip_cfg.reuse_timeout_s,
         entropy_provider=entropy_provider,
