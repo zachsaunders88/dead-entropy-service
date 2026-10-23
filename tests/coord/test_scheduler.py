@@ -12,8 +12,9 @@ import pytest
 from helpers import SECRET, UNREACHABLE, _Clock, _fleet, _host, _KeyProvider, _leased_pool, _wait_for
 
 from dead.client.health import Health
-from dead.client.lease import LaneLease, LocalLeaseTransport
+from dead.client.lease import LaneLease
 from dead.client.providers import DeadEntropyProvider
+from dead.client.transport import LocalDead
 from dead.coord.scheduler import MutationScheduler
 from dead.service.epochs import HMACKeySchedule
 from dead.service.leases import LaneLeaseTable
@@ -161,13 +162,11 @@ def test_lease_fork_triggers_restore():
     table = LaneLeaseTable(ttl_s=90, stale_s=10)
     fired = []
     pool = _leased_pool(1)
-    lease = LaneLease(
-        LocalLeaseTransport(table, clock), pool, on_fork=lambda now, reason: fired.append(("original", reason))
-    )
+    lease = LaneLease(LocalDead(table, clock), pool, on_fork=lambda now, reason: fired.append(("original", reason)))
     hosts = [_host(0)]
     lease.tick(0.0, hosts)
     twin = copy.copy(lease)
-    twin.pool, twin.transport = copy.deepcopy(pool), LocalLeaseTransport(table, clock)
+    twin.pool, twin.transport = copy.deepcopy(pool), LocalDead(table, clock)
     twin.on_fork = lambda now, reason: fired.append(("clone", reason))
     for t in (31.0, 31.5, 61.0, 61.5):
         clock.t = t

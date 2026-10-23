@@ -9,8 +9,8 @@ import requests
 from helpers import POOL_CIDR, SCOPE, SECRET, UNREACHABLE, _host, _wait_for
 
 from dead.client.health import Health
-from dead.client.lease import LeaseConflict
 from dead.client.providers import DeadEntropyProvider
+from dead.client.transport import DeadClient, LeaseConflict
 from dead.service.epochs import (
     HMACKeySchedule,
     epoch_index,
@@ -64,19 +64,19 @@ def test_controller_sees_dead_degraded(live_dead_failing_reseeder):
 
 
 def test_live_daemon_leases(live_dead_leases):
-    provider = DeadEntropyProvider(live_dead_leases)
-    a = provider.lease_acquire("live", 2)
-    b = provider.lease_acquire("live", 2)
+    client = DeadClient(live_dead_leases)
+    a = client.lease_acquire("live", 2)
+    b = client.lease_acquire("live", 2)
     assert {a["lane"], b["lane"]} == {0, 1}
     with pytest.raises(LeaseConflict) as e:
-        provider.lease_acquire("live", 2)
+        client.lease_acquire("live", 2)
     assert e.value.reason == "full"
-    provider.lease_renew("live", a["lane"], a["token"], 1)
+    client.lease_renew("live", a["lane"], a["token"], 1)
     with pytest.raises(LeaseConflict) as e:
-        provider.lease_renew("live", a["lane"], a["token"], 1)
+        client.lease_renew("live", a["lane"], a["token"], 1)
     assert e.value.reason == "forked"
-    provider.lease_release("live", b["lane"], b["token"], 1)
-    again = provider.lease_acquire("live", 2)
+    client.lease_release("live", b["lane"], b["token"], 1)
+    again = client.lease_acquire("live", 2)
     assert again["lane"] == b["lane"]
     with pytest.raises(RuntimeError):
-        DeadEntropyProvider(UNREACHABLE).lease_acquire("live", 2)
+        DeadClient(UNREACHABLE).lease_acquire("live", 2)

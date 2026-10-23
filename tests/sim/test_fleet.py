@@ -8,7 +8,8 @@ import pytest
 from helpers import OTHER_SECRET, SECRET, _Clock, _host, _InProcessDead, _service, _split_pool
 from s2_fleet_sim import FleetSim
 
-from dead.client.lease import LaneLease, LocalLeaseTransport
+from dead.client.lease import LaneLease
+from dead.client.transport import LocalDead
 from dead.service.leases import LaneLeaseTable
 
 
@@ -63,7 +64,7 @@ def _sidecar_fleet(send_fingerprint):
     replicas = []
     for r, secret in enumerate((SECRET, OTHER_SECRET)):
         pool = _split_pool(_InProcessDead(_service(secret, epoch_length_s=1.0), seed=r))
-        lease = LaneLease(LocalLeaseTransport(table, clock), pool, send_fingerprint=send_fingerprint)
+        lease = LaneLease(LocalDead(table, clock), pool, send_fingerprint=send_fingerprint)
         hosts = [_host(r, j) for j in range(2)]
         lease.tick(clock.t, hosts)
         replicas.append((pool, lease, hosts))

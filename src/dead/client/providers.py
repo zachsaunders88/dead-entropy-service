@@ -5,7 +5,9 @@ import secrets
 import time
 from typing import Dict, List, Optional
 
-logger = logging.getLogger("vip_allocator")
+from dead.client.transport import DeadClient
+
+logger = logging.getLogger(__name__)
 
 
 class EntropyProvider(abc.ABC):
@@ -90,15 +92,16 @@ class CoordinationSplit(RuntimeError):
 
 class DeadEntropyProvider(EntropyProvider):
     """
-    Uses the DEAD (Dedicated Entropy Assurance Daemon) sidecar service.
-    Fetches cryptographically secure random integers from the daemon via HTTP.
+    Entropy from DEAD (Dedicated Entropy Assurance Daemon), through a
+    DeadClient (HTTP, the default) or a LocalDead. Also serves the epoch keys
+    that lane coordination needs, and keeps track of which secret they come from.
     """
 
-    def __init__(self, server_url: str = "http://127.0.0.1:8000", health=None):
-        self.server_url = server_url.rstrip("/")
-        import requests
+    # draws come from a remote source that can be lost (see JitteredScheduler._start_offset)
+    remote = True
 
-        self.session = requests.Session()
+    def __init__(self, server_url: str = "http://127.0.0.1:8000", health=None, client=None):
+        self.client = client if client is not None else DeadClient(server_url)
         # dead.client.health.Health; records fail-overs (S5 must be observable).
         self.health = health
         # scope -> "schedule:secret_id" of the first epoch key seen, and DEAD's
@@ -107,13 +110,6 @@ class DeadEntropyProvider(EntropyProvider):
         # another secret): the lanes already computed are not the fleet's.
         self.key_sources: Dict[str, str] = {}
         self.epoch_lengths: Dict[str, float] = {}
-
-    def _get_json(self, path: str, params: dict, timeout: float) -> dict:
-        resp = self.session.get(f"{self.server_url}{path}", params=params, timeout=timeout)
-        resp.raise_for_status()
-        body = resp.json()
-        self._note_health(body)
-        return body
 
     def _note_health(self, body: dict):
         """DEAD reports its own health on every response (e.g. a dead reseeder)."""
@@ -141,39 +137,20 @@ class DeadEntropyProvider(EntropyProvider):
     def choice(self, seq, **kwargs):
         if not seq:
             raise IndexError("Cannot choose from an empty sequence")
-
-        # Check for context in kwargs
-        context = kwargs.get("context")
-
-        # We need an index from 0 to len(seq) - 1
-        # We ask DEAD for enough bits to cover this range.
-        # But DEAD's API provides 'bits' or 'n bytes'.
-        # Simpler approach: Ask for a 64-bit integer (usually enough for any list)
-        # and use modulo.
-        # Ideally: Rejection sampling or scaled float, but modulo is fine for POC
-        # if the random space is much larger than len(seq).
-
         try:
-            params = {"bits": 64}
-            if context:
-                params["context"] = context
-
-            data = self._get_json("/entropy_int", params, 1.0)
-            rand_val = int(data["value"])
-
-            # Use modulo to pick index
-            idx = rand_val % len(seq)
-            return seq[idx]
-
+            body = self.client.entropy_int(64, kwargs.get("context"), timeout=1.0)
+            self._note_health(body)
+            # 64 bits against a pool of at most a few thousand: the modulo bias is negligible
+            return seq[int(body["value"]) % len(seq)]
         except Exception as e:
-            # In a real DEAD setup, we might want to FAIL CLOSED or retry.
-            # For now, raise to demonstrate it's not silent fallback (S5)
+            # never a silent local fallback (S5)
             raise RuntimeError(f"DEAD Service Unavailable: {e}") from e
 
     def get_epoch_key(self, scope: str) -> str:
-        """Fetches the current epoch key for the given scope."""
+        """The current epoch key for the scope."""
         try:
-            body = self._get_json("/epoch_key", {"scope": scope}, 1.0)
+            body = self.client.epoch_key(scope)
+            self._note_health(body)
         except Exception as e:
             raise RuntimeError(f"DEAD epoch key unavailable: {e}") from e
         self._note_key_source(scope, body)
@@ -182,7 +159,8 @@ class DeadEntropyProvider(EntropyProvider):
     def get_epoch_keys(self, scope: str, start: int, end: int) -> List[str]:
         """Keys for clock-aligned epochs start..end inclusive (DEAD v2.0)."""
         try:
-            body = self._get_json("/epoch_keys", {"scope": scope, "start": start, "end": end}, 2.0)
+            body = self.client.epoch_keys(scope, start, end)
+            self._note_health(body)
             keys = body["keys"]
         except Exception as e:
             raise RuntimeError(f"DEAD epoch keys unavailable: {e}") from e
@@ -206,24 +184,18 @@ class DeadEntropyProvider(EntropyProvider):
         `health` and logged. It never falls back to `random`, which is the
         silent weak fallback S5 describes. With allow_fallback=False the
         failure is raised instead (used where a cloned kernel generator could
-        make the OS CSPRNG unsafe, see MutationScheduler.start). `context`
+        make the OS CSPRNG unsafe, see JitteredScheduler.start). `context`
         is mixed into DEAD's derivation (the lease instance tag, so cloned
-        controllers draw different delays).
+        members draw different delays).
         """
         jitter_max = base_seconds * jitter_fraction
         if jitter_max <= 0:
             return base_seconds
 
         try:
-            # We fetch a random integer (e.g., 32 bits) and normalize it
-            params = {"bits": 32}
-            if context:
-                params["context"] = context
-            rand_val = int(self._get_json("/entropy_int", params, 0.5)["value"])
-            max_val = (1 << 32) - 1
-
-            # Normalize to [0, 1]
-            rand_float = rand_val / max_val
+            body = self.client.entropy_int(32, context, timeout=0.5)
+            self._note_health(body)
+            rand_float = int(body["value"]) / ((1 << 32) - 1)
         except Exception as e:
             if not allow_fallback:
                 raise RuntimeError(f"DEAD jitter unavailable: {e}") from e
@@ -235,36 +207,3 @@ class DeadEntropyProvider(EntropyProvider):
         if self.health is not None:
             self.health.success("jitter", time.time())
         return base_seconds + (rand_float * jitter_max)
-
-    # Lane leases (DEAD v2.0). LeaseConflict for refusals, RuntimeError when
-    # DEAD cannot be reached.
-    def _lease_post(self, path: str, params: dict) -> dict:
-        from dead.client.lease import LeaseConflict
-
-        try:
-            resp = self.session.post(f"{self.server_url}{path}", params=params, timeout=2.0)
-        except Exception as e:
-            raise RuntimeError(f"DEAD lease service unavailable: {e}") from e
-        if resp.status_code == 409:
-            body = resp.json()
-            raise LeaseConflict(body.get("reason", "conflict"), body.get("error", ""))
-        try:
-            resp.raise_for_status()
-            return resp.json()
-        except Exception as e:
-            raise RuntimeError(f"DEAD lease request failed: {e}") from e
-
-    def lease_acquire(self, scope: str, lanes: int, fp: Optional[str] = None) -> dict:
-        params = dict(scope=scope, lanes=lanes)
-        if fp is not None:
-            params["fp"] = fp
-        return self._lease_post("/lane_lease", params)
-
-    def lease_renew(self, scope: str, lane: int, token: str, counter: int, fp: Optional[str] = None) -> dict:
-        params = dict(scope=scope, lane=lane, token=token, counter=counter)
-        if fp is not None:
-            params["fp"] = fp
-        return self._lease_post("/lane_lease/renew", params)
-
-    def lease_release(self, scope: str, lane: int, token: str, counter: int) -> dict:
-        return self._lease_post("/lane_lease/release", dict(scope=scope, lane=lane, token=token, counter=counter))

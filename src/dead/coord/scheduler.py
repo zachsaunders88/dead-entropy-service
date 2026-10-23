@@ -92,7 +92,7 @@ class MutationScheduler:
         interval = host.interval_s
         if timeout_s is None:
             timeout_s = self.startup_timeout_s
-        if not hasattr(provider, "lease_acquire"):
+        if not getattr(provider, "remote", False):
             # Local providers have no remote source to lose.
             return provider.get_jitter(interval, jitter_fraction=1.0, **self._context("restore")) - interval
         deadline = time.time() + timeout_s

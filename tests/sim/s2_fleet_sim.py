@@ -3,7 +3,7 @@ Event-driven fleet simulator for DEAD v2.0 membership and fail-loud behaviour.
 
 Every replica runs the controller's own code on a simulated clock:
 MutationScheduler.poll_once (lease renewal, due mutations, withdrawal),
-CoordinatedPool lane allocation, and LaneLease over a LocalLeaseTransport
+CoordinatedPool lane allocation, and LaneLease over a LocalDead
 to a shared LaneLeaseTable. Only time, DEAD reachability and the epoch-key
 source are simulated.
 
@@ -55,8 +55,9 @@ from collections import Counter
 from typing import Dict, List, Optional
 
 from dead.client.health import Health
-from dead.client.lease import LaneLease, LocalLeaseTransport
+from dead.client.lease import LaneLease
 from dead.client.providers import EntropyProvider
+from dead.client.transport import LocalDead
 from dead.coord.params import CoordinationParams
 from dead.coord.pool import CoordinatedPool, Holder
 from dead.coord.scheduler import WAKE_CAP_S, MutationScheduler
@@ -137,7 +138,7 @@ class SimReplica:
             leased=lane_index is None,
         )
         self.health = Health()
-        self.transport = LocalLeaseTransport(sim.table, clock=lambda: sim.now)
+        self.transport = LocalDead(sim.table, clock=lambda: sim.now)
         self.lease = (
             LaneLease(self.transport, self.pool, poll_gap_s=POLL_GAP, health=self.health)
             if lane_index is None
@@ -212,7 +213,7 @@ class SimReplica:
         twin.pool.in_use = {item: hid + "c" for item, hid in twin.pool.in_use.items()}
         twin.pool.released = {hid + "c": list(h) for hid, h in twin.pool.released.items()}
         twin.health = Health()
-        twin.transport = LocalLeaseTransport(self.sim.table, clock=lambda: self.sim.now)
+        twin.transport = LocalDead(self.sim.table, clock=lambda: self.sim.now)
         if self.lease is not None:
             twin.lease = copy.copy(self.lease)
             twin.lease.transport, twin.lease.pool, twin.lease.health = twin.transport, twin.pool, twin.health

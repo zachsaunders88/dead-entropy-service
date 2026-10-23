@@ -1,0 +1,161 @@
+"""
+Ways to talk to DEAD: DeadClient over HTTP, LocalDead in-process.
+
+Both return the service's JSON bodies as dicts, raise LeaseConflict when DEAD
+refuses a lease request, and raise DeadUnavailable (a RuntimeError) when DEAD
+can't be reached. LaneLease takes either as its transport; DeadEntropyProvider
+takes either as its client.
+"""
+
+import time
+from typing import Callable, Optional
+
+
+class DeadUnavailable(RuntimeError):
+    """DEAD could not be reached, or answered with an error."""
+
+
+class LeaseConflict(Exception):
+    """DEAD refused a lease request; reason is 'lost', 'forked', 'full', 'mismatch' or 'unknown_scope'."""
+
+    def __init__(self, reason: str, message: str = ""):
+        super().__init__(message or reason)
+        self.reason = reason
+
+
+class DeadClient:
+    """One method per DEAD endpoint. requests is imported on first use."""
+
+    def __init__(self, server_url: str = "http://127.0.0.1:8000"):
+        self.server_url = server_url.rstrip("/")
+        self._session = None
+
+    @property
+    def session(self):
+        if self._session is None:
+            import requests
+
+            self._session = requests.Session()
+        return self._session
+
+    def _get(self, path: str, params: dict, timeout: float, ok_statuses=(200,)) -> dict:
+        try:
+            resp = self.session.get(f"{self.server_url}{path}", params=params, timeout=timeout)
+            if resp.status_code not in ok_statuses:
+                resp.raise_for_status()
+            return resp.json()
+        except Exception as e:
+            raise DeadUnavailable(str(e)) from e
+
+    def _lease_post(self, path: str, params: dict) -> dict:
+        try:
+            resp = self.session.post(f"{self.server_url}{path}", params=params, timeout=2.0)
+        except Exception as e:
+            raise DeadUnavailable(f"DEAD lease service unavailable: {e}") from e
+        if resp.status_code == 409:
+            body = resp.json()
+            raise LeaseConflict(body.get("reason", "conflict"), body.get("error", ""))
+        try:
+            resp.raise_for_status()
+            return resp.json()
+        except Exception as e:
+            raise DeadUnavailable(f"DEAD lease request failed: {e}") from e
+
+    def health(self) -> dict:
+        """DEAD's own health; a degraded DEAD answers 503 with the same body."""
+        return self._get("/health", {}, 1.0, ok_statuses=(200, 503))
+
+    def status(self) -> dict:
+        return self._get("/status", {}, 1.0)
+
+    def entropy(self, n: int = 32, context: Optional[str] = None) -> dict:
+        params: dict = {"n": n}
+        if context:
+            params["context"] = context
+        return self._get("/entropy", params, 1.0)
+
+    def entropy_int(self, bits: int = 64, context: Optional[str] = None, timeout: float = 1.0) -> dict:
+        params: dict = {"bits": bits}
+        if context:
+            params["context"] = context
+        return self._get("/entropy_int", params, timeout)
+
+    def epoch_key(self, scope: str, epoch: Optional[int] = None) -> dict:
+        params: dict = {"scope": scope}
+        if epoch is not None:
+            params["epoch"] = epoch
+        return self._get("/epoch_key", params, 1.0)
+
+    def epoch_keys(self, scope: str, start: int, end: int) -> dict:
+        return self._get("/epoch_keys", {"scope": scope, "start": start, "end": end}, 2.0)
+
+    def lease_acquire(self, scope: str, lanes: int, fp: Optional[str] = None) -> dict:
+        params: dict = dict(scope=scope, lanes=lanes)
+        if fp is not None:
+            params["fp"] = fp
+        return self._lease_post("/lane_lease", params)
+
+    def lease_renew(self, scope: str, lane: int, token: str, counter: int, fp: Optional[str] = None) -> dict:
+        params: dict = dict(scope=scope, lane=lane, token=token, counter=counter)
+        if fp is not None:
+            params["fp"] = fp
+        return self._lease_post("/lane_lease/renew", params)
+
+    def lease_release(self, scope: str, lane: int, token: str, counter: int) -> dict:
+        return self._lease_post("/lane_lease/release", dict(scope=scope, lane=lane, token=token, counter=counter))
+
+
+class LocalDead:
+    """
+    DEAD in-process, for tests and simulation: a LaneLeaseTable, an
+    EpochKeyService and an EMN, any of which may be left out, on an injectable
+    clock. Set reachable to False to simulate an outage.
+    """
+
+    def __init__(self, table=None, clock: Callable[[], float] = time.time, keys=None, emn=None):
+        self.table = table
+        self.clock = clock
+        self.keys = keys
+        self.emn = emn
+        self.reachable = True
+
+    def _check(self, part, name: str):
+        if not self.reachable:
+            raise DeadUnavailable("DEAD unavailable (simulated)")
+        if part is None:
+            raise DeadUnavailable(f"LocalDead has no {name}")
+
+    def _lease(self, fn, *args, **kwargs):
+        from dead.service.leases import LeaseError
+
+        self._check(self.table, "lease table")
+        try:
+            return fn(*args, self.clock(), **kwargs)
+        except LeaseError as e:
+            raise LeaseConflict(e.reason, str(e)) from e
+
+    def lease_acquire(self, scope, lanes, fp=None):
+        return self._lease(self.table.acquire, scope, lanes, fp=fp)
+
+    def lease_renew(self, scope, lane, token, counter, fp=None):
+        return self._lease(self.table.renew, scope, lane, token, counter, fp=fp)
+
+    def lease_release(self, scope, lane, token, counter):
+        return self._lease(self.table.release, scope, lane, token, counter)
+
+    def epoch_key(self, scope: str, epoch: Optional[int] = None) -> dict:
+        self._check(self.keys, "epoch key service")
+        return self.keys.key(scope, epoch, self.clock())
+
+    def epoch_keys(self, scope: str, start: int, end: int) -> dict:
+        self._check(self.keys, "epoch key service")
+        return self.keys.keys_body(scope, start, end, self.clock())
+
+    def entropy_int(self, bits: int = 64, context: Optional[str] = None, timeout: float = 1.0) -> dict:
+        self._check(self.emn, "EMN")
+        ctx = context.encode() if context else None
+        raw = b""
+        while len(raw) < (bits + 7) // 8:
+            raw += self.emn.next(context=ctx)
+        value = int.from_bytes(raw[: (bits + 7) // 8], "big") & ((1 << bits) - 1)
+        return {"value": str(value), "bits": bits}

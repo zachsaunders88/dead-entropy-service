@@ -80,7 +80,7 @@ def init_controller(cfg_path: str):
 
     vip_pool = build_vip_pool(config.controller.vip, entropy_provider)
     if config.controller.vip.lane_assignment == "lease":
-        lease = LaneLease(entropy_provider, vip_pool, poll_gap_s=MAX_POLL_GAP_S, health=health)
+        lease = LaneLease(entropy_provider.client, vip_pool, poll_gap_s=MAX_POLL_GAP_S, health=health)
         lease.tick(time.time(), hosts)
 
     # Assign initial vIPs

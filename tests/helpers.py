@@ -5,6 +5,7 @@ import time
 from types import SimpleNamespace
 
 from dead.client.providers import DeadEntropyProvider, EntropyProvider
+from dead.client.transport import LocalDead
 from dead.service.epochs import (
     EpochKeyService,
     HMACKeySchedule,
@@ -114,14 +115,16 @@ class _InProcessDead(DeadEntropyProvider):
     """DeadEntropyProvider over an in-process EpochKeyService, no HTTP."""
 
     def __init__(self, service, seed):
-        super().__init__(UNREACHABLE)
-        self.service = service
+        super().__init__(client=LocalDead(keys=service))
         self.rng = random.Random(seed)
 
-    def _get_json(self, path, params, timeout):
-        if path == "/epoch_keys":
-            return self.service.keys_body(params["scope"], params["start"], params["end"], time.time())
-        return self.service.key(params["scope"], None, time.time())
+    @property
+    def service(self):
+        return self.client.keys
+
+    @service.setter
+    def service(self, value):  # swapping it stands for a DEAD restart
+        self.client.keys = value
 
     def choice(self, seq, **kwargs):
         return self.rng.choice(seq)

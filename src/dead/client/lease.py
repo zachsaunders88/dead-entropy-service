@@ -26,14 +26,15 @@ lease again, their draws differ even if the kernel generator was cloned.
 A newly leased lane can carry a previous holder's items, so draws in it wait
 until the `usable_from` time DEAD returns, converted to this member's clock.
 
-Transports: DeadEntropyProvider (HTTP) and LocalLeaseTransport (in-process,
-for tests and simulation).
+Transports: DeadClient (HTTP) and LocalDead (in-process, for tests and
+simulation), both in dead/client/transport.py.
 """
 
 import hashlib
 import logging
 from typing import Callable, Optional, Protocol, Sequence
 
+from dead.client.transport import LeaseConflict
 from dead.coord.pool import Holder
 
 logger = logging.getLogger(__name__)
@@ -53,42 +54,6 @@ class LaneMember(Protocol):
     def set_lane(self, index: Optional[int], usable_from: float = ...) -> None: ...
 
     def withdraw(self, holder: Holder, now: float) -> None: ...
-
-
-class LeaseConflict(Exception):
-    """DEAD refused a lease request; reason is 'lost', 'forked', 'full', 'mismatch' or 'unknown_scope'."""
-
-    def __init__(self, reason: str, message: str = ""):
-        super().__init__(message or reason)
-        self.reason = reason
-
-
-class LocalLeaseTransport:
-    """In-process transport over a LaneLeaseTable, with an injectable clock."""
-
-    def __init__(self, table, clock: Callable[[], float]):
-        self.table = table
-        self.clock = clock
-        self.reachable = True
-
-    def _call(self, fn, *args, **kwargs):
-        from dead.service.leases import LeaseError
-
-        if not self.reachable:
-            raise RuntimeError("DEAD lease service unavailable (simulated)")
-        try:
-            return fn(*args, self.clock(), **kwargs)
-        except LeaseError as e:
-            raise LeaseConflict(e.reason, str(e)) from e
-
-    def lease_acquire(self, scope, lanes, fp=None):
-        return self._call(self.table.acquire, scope, lanes, fp=fp)
-
-    def lease_renew(self, scope, lane, token, counter, fp=None):
-        return self._call(self.table.renew, scope, lane, token, counter, fp=fp)
-
-    def lease_release(self, scope, lane, token, counter):
-        return self._call(self.table.release, scope, lane, token, counter)
 
 
 class LaneLease:
