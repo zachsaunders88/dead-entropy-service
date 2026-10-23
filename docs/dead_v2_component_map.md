@@ -2,6 +2,8 @@
 
 State as of commit `5994596` (2026-10-15), after the DEAD v2.0 improvement plan (`procedures/dead_v2_0_improvement_plan.md`, IMP-1 to IMP-14). Paths are relative to `logical_reimplementation_OF-RHM/`. `dead_architecture_report.md` in this folder documents v1.1 and is now historical.
 
+Synced to journal `d2bf322` (2026-10-19): the DEAD and coordination code is unchanged from `5994596`. The only code change is that the pool builder and timing defaults moved from `app.py` to `controller/wiring.py` (here `examples/ofrhm/wiring.py`), and `build_vip_pool` takes a `pool_cls` so a subclass can hook withdrawals. `app.py` re-exports them.
+
 v2.0 has two halves. The **DEAD service** (`controller/dead/`) serves entropy, clock-aligned epoch keys and lane leases. The **controller side** (`controller/`) turns those into collision-free address allocation, per-host mutation timing and a fail-loud health policy.
 
 ---
@@ -73,7 +75,7 @@ v2.0 has two halves. The **DEAD service** (`controller/dead/`) serves entropy, c
 | `membership.py` | `LaneLease`, `LocalLeaseTransport`, `LeaseConflict` | Client side of leases. `tick` on every scheduler poll: acquire if no lane, renew at TTL/3 with an incremented counter, withdraw all hosts and re-lease on `lost`/`forked`, withdraw one poll before local expiry if DEAD is unreachable. Sends the fingerprint. Sets `pool.instance_tag = sha256(token)[:16]`. `on_fork` fires a restore. | IMP-5, IMP-8, IMP-9 |
 | `mutation.py` | `MutationScheduler` | Per-host firing (S3 fix): host fires at `last + I + J`, `J ~ U[0, R]` from DEAD with context `fire:<host>`, default R = I/4. Wakes at next due host or after `U[0.5, 1.0]` s drawn from DEAD (`poll`), so outages surface within a wake. `mutation_jitter_s: 0` = legacy shared poll. Restore (S4c): `on_restore` redraws every deadline offset from DEAD (`restore` context, no fallback); triggers are clock jump > 2 s, `request_restore` (SIGUSR1, `POST /restore`), lease fork. `enforce_lane_safety` withdraws hosts one poll before `safe_until`. | IMP-9, IMP-11, IMP-13 |
 | `health.py` | `DeadHealth` | Fail-loud record. Sources: `allocation`, `jitter`, `start_offset`, `restore`, `lease`, `dead_reseed`. Status `healthy` / `degraded` / `withdrawn`; CRITICAL log on each transition. | IMP-6 |
-| `app.py` | `build_vip_pool`, `check_secret_pin`, `init_controller`, Flask routes | Builds the pool from config and refuses bad coordination at startup. Defaults: `R = 0.25·I`, `quarantine = I + R + 2.5 s + 2·skew`. `check_secret_pin` compares DEAD's `secret_id` to `expected_secret_id` (static lanes). Routes: `/health` (DeadHealth + lease + coordination fingerprint), `POST /restore` (localhost only), `/dns_resolve` returns 503 for withdrawn hosts. | IMP-5, IMP-9, IMP-11 |
+| `app.py`, `wiring.py` | `build_vip_pool`, `check_secret_pin` (wiring); `init_controller`, Flask routes (app) | Builds the pool from config (`pool_cls` defaults to `VIPPool`) and refuses bad coordination at startup. Defaults: `R = 0.25·I`, `quarantine = I + R + 2.5 s + 2·skew`. `check_secret_pin` compares DEAD's `secret_id` to `expected_secret_id` (static lanes). Routes: `/health` (DeadHealth + lease + coordination fingerprint), `POST /restore` (localhost only), `/dns_resolve` returns 503 for withdrawn hosts. | IMP-5, IMP-9, IMP-11 |
 | `common/config.py` | `VIPConfig` | v2.0 fields: `coordination_mode` (`lanes`), `lane_assignment` (`static`/`lease`), `fleet_size`, `epoch_length_s`, `swaps_per_epoch`, `drift_window_epochs` (120), `max_clock_skew_s` (0.5), `quarantine_s`, `startup_timeout_s` (10), `mutation_jitter_s`, `expected_secret_id`. | IMP-5, IMP-11 |
 
 ---
@@ -108,7 +110,7 @@ v2.0 has two halves. The **DEAD service** (`controller/dead/`) serves entropy, c
 |---|---|---|
 | S1 | EMN seeded from `os.urandom`; every output takes fresh OS bytes. E11 prices weak-seed sources. | `emn.py`, `tests/s1_seed_space_cost.py` |
 | S2 | Drifting lanes from shared inputs only, quarantine on lane entry, keyed HMAC stream (platform-stable), fingerprint and secret-id checks against fleet splits, leases for dynamic membership. | `lanes.py`, `vip_allocator.py`, `epoch.py`, `leases.py`, `membership.py` |
-| S3 | Per-host firing times from DEAD, wake times from DEAD, no shared poll tick. | `mutation.py`, `app.py` |
+| S3 | Per-host firing times from DEAD, wake times from DEAD, no shared poll tick. | `mutation.py`, `wiring.py` |
 | S4 | Lease fork detection (counter replay) puts clones in different lanes; `instance_tag` and purpose contexts (`poll`, `restore`, `fire:<host>`) separate clone draws; restore triggers redraw deadlines. | `leases.py`, `membership.py`, `mutation.py`, `vip_allocator.py` |
 | S5 | Fail closed on coordination, fail over (recorded) on local jitter, refuse start on restore offset, DEAD self-health, controller `/health`. | `health.py`, `server.py`, `reseeder.py`, `mutation.py` |
 
