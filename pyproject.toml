@@ -24,7 +24,7 @@ packages = ["src/dead"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # examples/ and the sim helpers are imported as top level modules
-pythonpath = [".", "tests/sim"]
+pythonpath = [".", "tests", "tests/sim"]
 
 [tool.ruff]
 line-length = 120
