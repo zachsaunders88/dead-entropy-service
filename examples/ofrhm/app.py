@@ -6,11 +6,11 @@ from flask import Flask, jsonify, request
 
 from dead.client.health import DeadHealth
 from dead.client.lease import LaneLease
-from dead.coord.pool import HostRecord
 from dead.coord.scheduler import MAX_POLL_GAP_S, MutationScheduler
 from examples.ofrhm.config import AppConfig, load_config
 from examples.ofrhm.logger import setup_logger
 from examples.ofrhm.logic import ControllerLogic
+from examples.ofrhm.pool import HostRecord
 
 # pool builder and timing defaults live in wiring.py, re-exported for existing callers
 from examples.ofrhm.wiring import (  # noqa: F401

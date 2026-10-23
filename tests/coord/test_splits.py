@@ -8,8 +8,8 @@ from helpers import OTHER_SECRET, SECRET, _host, _InProcessDead, _service
 
 from dead.client.health import DeadHealth
 from dead.client.providers import CoordinationSplit
-from dead.coord.pool import HostRecord, VIPPool
 from dead.coord.scheduler import MutationScheduler
+from examples.ofrhm.pool import HostRecord, VIPPool
 
 
 def test_secret_change_fails_closed():

@@ -5,11 +5,11 @@ import time
 from types import SimpleNamespace
 
 from dead.client.providers import DeadEntropyProvider, EntropyProvider
-from dead.coord.pool import HostRecord, VIPPool
 from dead.service.epochs import (
     EpochKeyService,
     HMACKeySchedule,
 )
+from examples.ofrhm.pool import HostRecord, VIPPool
 
 SECRET = bytes(range(32))
 SCOPE = "test-v2"
@@ -98,7 +98,7 @@ class _Clock:
 
 
 def _leased_pool(seed, cidr="10.0.9.0/26", lanes=4):
-    from dead.coord.pool import VIPPool
+    from examples.ofrhm.pool import VIPPool
 
     pool = VIPPool(
         cidr,

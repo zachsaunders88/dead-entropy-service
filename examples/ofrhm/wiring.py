@@ -6,8 +6,8 @@ builder. Kept apart from app.py (Flask), same split as the research repo.
 import logging
 import time
 
-from dead.coord.pool import VIPPool
 from dead.coord.scheduler import MAX_POLL_GAP_S
+from examples.ofrhm.pool import VIPPool
 
 logger = logging.getLogger("controller_wiring")
 

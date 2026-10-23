@@ -14,9 +14,9 @@ from s2_fleet_sim import FleetSim
 
 from dead.client.providers import EntropyProvider
 from dead.coord.partition import DriftingLanePartition
-from dead.coord.pool import HostRecord, VIPPool
 from dead.service.epochs import EpochKeyService, HashChainKeySchedule, HMACKeySchedule, secret_id
 from dead.service.leases import LaneLeaseTable, LeaseError
+from examples.ofrhm.pool import HostRecord, VIPPool
 
 GOLDEN = Path(__file__).parent / "golden" / "v2_behaviour.json"
 SECRET = bytes(range(32))
@@ -141,7 +141,7 @@ def _sim():
         out[f"{placement}/{signal}"] = dict(
             acc=acc,
             replicas={
-                n: dict(times=r.mutation_times, vips=[h.current_vip for h in r.hosts], health=r.health.snapshot())
+                n: dict(times=r.mutation_times, vips=[h.item for h in r.hosts], health=r.health.snapshot())
                 for n, r in sorted(sim.replicas.items())
             },
             lease_table=sim.table.snapshot("fleet-sim", sim.now),

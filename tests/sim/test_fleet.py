@@ -21,7 +21,7 @@ def test_outage_with_withdrawal_never_collides(seed):
     out = sim.run(80, events=[(40, lambda: cut.set_reachable(False)), (60, lambda: cut.set_reachable(True))])
     assert out["collided"] == 0.0
     assert cut.health.withdrawals >= 1
-    assert all(h.current_vip for r in replicas for h in r.hosts)
+    assert all(h.item for r in replicas for h in r.hosts)
 
 
 def test_outage_without_withdrawal_collides():

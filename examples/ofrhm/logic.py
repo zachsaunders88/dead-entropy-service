@@ -1,8 +1,8 @@
 from dataclasses import dataclass
 from typing import List, Optional
 
-from dead.coord.pool import HostRecord, VIPPool
 from examples.ofrhm.logger import setup_logger
+from examples.ofrhm.pool import HostRecord, VIPPool
 
 logger = setup_logger("controller_logic")
 

@@ -14,10 +14,10 @@ from helpers import SECRET, UNREACHABLE, _Clock, _fleet, _host, _KeyProvider, _l
 from dead.client.health import DeadHealth
 from dead.client.lease import LaneLease, LocalLeaseTransport
 from dead.client.providers import DeadEntropyProvider
-from dead.coord.pool import HostRecord, VIPPool
 from dead.coord.scheduler import MutationScheduler
 from dead.service.epochs import HMACKeySchedule
 from dead.service.leases import LaneLeaseTable
+from examples.ofrhm.pool import HostRecord, VIPPool
 
 
 class _FlakyDead(DeadEntropyProvider):
@@ -44,7 +44,7 @@ def _restored_host():
 
 
 def test_startup_refuses_to_run_without_dead():
-    from dead.coord.pool import VIPPool
+    from examples.ofrhm.pool import VIPPool
 
     health = DeadHealth()
     pool = VIPPool("10.0.1.0/28", entropy_provider=DeadEntropyProvider(UNREACHABLE))
@@ -56,7 +56,7 @@ def test_startup_refuses_to_run_without_dead():
 
 
 def test_startup_waits_for_dead_then_starts():
-    from dead.coord.pool import VIPPool
+    from examples.ofrhm.pool import VIPPool
 
     health = DeadHealth()
     pool = VIPPool("10.0.1.0/28", entropy_provider=_FlakyDead(failures=2))
@@ -144,7 +144,7 @@ def test_clock_jump_triggers_restore():
 
 
 def test_restore_failure_is_signalled_not_blocking():
-    from dead.coord.pool import VIPPool as Pool
+    from examples.ofrhm.pool import VIPPool as Pool
 
     health = DeadHealth()
     pool = Pool("10.0.1.0/28", entropy_provider=DeadEntropyProvider(UNREACHABLE))
@@ -180,7 +180,7 @@ def test_lease_fork_triggers_restore():
 def test_per_host_scheduler_still_reports_a_lost_dead_within_a_wake():
     # Per-host mode calls DEAD for the wake delay; otherwise an outage would
     # show only at the next mutation, up to I + R later.
-    from dead.coord.pool import VIPPool as Pool
+    from examples.ofrhm.pool import VIPPool as Pool
 
     health = DeadHealth()
     provider = DeadEntropyProvider(UNREACHABLE, health=health)

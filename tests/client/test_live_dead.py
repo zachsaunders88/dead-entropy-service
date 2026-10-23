@@ -11,11 +11,11 @@ from helpers import POOL_CIDR, SCOPE, SECRET, UNREACHABLE, _host, _wait_for
 from dead.client.health import DeadHealth
 from dead.client.lease import LeaseConflict
 from dead.client.providers import DeadEntropyProvider
-from dead.coord.pool import VIPPool
 from dead.service.epochs import (
     HMACKeySchedule,
     epoch_index,
 )
+from examples.ofrhm.pool import VIPPool
 
 
 def test_live_daemon_serves_aligned_keys_and_coordinates_replicas(live_dead_keys):

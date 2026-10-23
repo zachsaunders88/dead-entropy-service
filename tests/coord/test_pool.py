@@ -12,8 +12,8 @@ import pytest
 from helpers import POOL_CIDR, SCOPE, SECRET, _fleet, _host, _KeyProvider
 
 from dead.client.providers import StandardRandomProvider
-from dead.coord.pool import VIPPool
 from dead.service.epochs import HMACKeySchedule
+from examples.ofrhm.pool import VIPPool
 
 
 def test_picks_are_disjoint_under_adversarial_local_state():

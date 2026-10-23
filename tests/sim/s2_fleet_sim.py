@@ -3,7 +3,7 @@ Event-driven fleet simulator for DEAD v2.0 membership and fail-loud behaviour.
 
 Every replica runs the controller's own code on a simulated clock:
 MutationScheduler.poll_once (lease renewal, due mutations, withdrawal),
-VIPPool lane allocation, and membership.LaneLease over a LocalLeaseTransport
+CoordinatedPool lane allocation, and LaneLease over a LocalLeaseTransport
 to a shared LaneLeaseTable. Only time, DEAD reachability and the epoch-key
 source are simulated.
 
@@ -20,7 +20,7 @@ clone (a snapshot copy that shares pool, hosts, lease token and counter), and
 outage (one replica cannot reach DEAD for epoch keys or leases).
 
 What separates a clone's draws from its original's depends on where DEAD runs
-(dead_placement). Clones manage the same hosts, so the host_id context does
+(dead_placement). Clones manage the same hosts, so the holder id context does
 not separate them.
   external  One DEAD outside the cloned unit. Every request advances its
             single EMN, so the copies never receive the same output: the
@@ -28,7 +28,7 @@ not separate them.
   sidecar   DEAD inside the cloned unit, so its EMN state is cloned too. The
             worst case is modelled: the kernel generator is cloned as well (no
             vmgenid reseed), so the clone repeats its original's draws until
-            a lease gives each copy its own instance tag (VIPPool._context),
+            a lease gives each copy its own instance tag (CoordinatedPool._context),
             after which draws differ. Any request one copy makes and the other
             does not (a restore redraw, say) also desynchronises them, as it
             ratchets one EMN and not the other.
@@ -57,7 +57,8 @@ from typing import Dict, List, Optional
 from dead.client.health import DeadHealth
 from dead.client.lease import LaneLease, LocalLeaseTransport
 from dead.client.providers import EntropyProvider
-from dead.coord.pool import HostRecord, VIPPool
+from dead.coord.params import CoordinationParams
+from dead.coord.pool import CoordinatedPool, Holder
 from dead.coord.scheduler import WAKE_CAP_S, MutationScheduler
 from dead.service.epochs import HMACKeySchedule
 from dead.service.leases import LaneLeaseTable
@@ -114,7 +115,7 @@ class SimProvider(EntropyProvider):
 
     def get_jitter(self, base_seconds, jitter_fraction=0.5, allow_fallback=True, context=None):
         if context:
-            # "fire:<host_id>|tag": undo the clone's bookkeeping suffix here too.
+            # "fire:<holder id>|tag": undo the clone's bookkeeping suffix here too.
             head, sep, tag = context.partition("|")
             context = head.rstrip("c") + sep + tag
         return base_seconds + self._u(context) * base_seconds * jitter_fraction
@@ -124,14 +125,17 @@ class SimReplica:
     def __init__(self, sim, name: str, seed: int, lane_index: Optional[int]):
         self.sim, self.name = sim, name
         self.provider = SimProvider(sim.schedule, f"{seed}|{name}", tagged=sim.dead_placement == "sidecar")
-        self.pool = VIPPool.from_candidates(
+        self.pool = CoordinatedPool(
             sim.pool,
-            reuse_timeout_s=sim.T,
-            entropy_provider=self.provider,
-            replica_id=None if lane_index is None else str(lane_index),
-            coordination_scope=SCOPE,
+            reuse_window_s=sim.T,
+            provider=self.provider,
+            member_id=None if lane_index is None else str(lane_index),
+            scope=SCOPE,
         )
-        self.pool.configure_lanes(sim.lanes, epoch_length_s=1.0, quarantine_s=sim.quarantine, leased=lane_index is None)
+        self.pool.configure(
+            CoordinationParams(lane_count=sim.lanes, epoch_length_s=1.0, quarantine_s=sim.quarantine),
+            leased=lane_index is None,
+        )
         self.health = DeadHealth()
         self.transport = LocalLeaseTransport(sim.table, clock=lambda: sim.now)
         self.lease = (
@@ -139,7 +143,7 @@ class SimReplica:
             if lane_index is None
             else None
         )
-        self.hosts = [HostRecord(f"{name}h{j}", f"{name}-host-{j}", f"10.0.0.{j}", "s1", 1) for j in range(sim.m)]
+        self.hosts = [Holder(f"{name}h{j}", 1) for j in range(sim.m)]
         self.mono_offset = 0.0
         self.mutation_times: List[List[float]] = [[] for _ in self.hosts]
         self._make_scheduler()
@@ -171,12 +175,12 @@ class SimReplica:
         return self.provider.get_jitter(POLL_MIN, 0.5, **self.scheduler._context("poll"))
 
     def _mutate(self, host, now):
-        placed = host.current_vip is not None
-        before = host.current_vip
+        placed = host.item is not None
+        before = host.item
         self.scheduler.mutate_host_at(host, now)
-        if host.current_vip is not None and host.current_vip != before:
+        if host.item is not None and host.item != before:
             self.mutation_times[self.hosts.index(host)].append(now)
-        if not placed and host.current_vip is not None:
+        if not placed and host.item is not None:
             if self.first_allocation is None:
                 self.first_allocation = now
             # S4c-style spread: the host's next mutation falls at a random
@@ -200,13 +204,13 @@ class SimReplica:
         else:
             twin.provider = SimProvider(self.sim.schedule, f"{seed}|{name}")
         twin.provider.reachable = self.provider.reachable
-        twin.pool.entropy_provider = twin.provider
+        twin.pool.provider = twin.provider
         twin.pool.lanes.keys_for = twin.pool._fetch_epoch_keys
         twin.hosts = copy.deepcopy(self.hosts)
         for host in twin.hosts:
-            host.host_id += "c"
-        twin.pool.in_use_map = {vip: hid + "c" for vip, hid in twin.pool.in_use_map.items()}
-        twin.pool.history_by_host = {hid + "c": list(h) for hid, h in twin.pool.history_by_host.items()}
+            host.id += "c"
+        twin.pool.in_use = {item: hid + "c" for item, hid in twin.pool.in_use.items()}
+        twin.pool.released = {hid + "c": list(h) for hid, h in twin.pool.released.items()}
         twin.health = DeadHealth()
         twin.transport = LocalLeaseTransport(self.sim.table, clock=lambda: self.sim.now)
         if self.lease is not None:
@@ -284,7 +288,7 @@ class FleetSim:
             replica.lease.release(self.now, replica.hosts)
         else:
             for host in replica.hosts:
-                replica.pool.withdraw_host(host, self.now)
+                replica.pool.withdraw(host, self.now)
         replica.alive = False
 
     def crash(self, name: str):
@@ -307,8 +311,8 @@ class FleetSim:
             if not replica.alive and not (name in self.crashed and self.now < self.crashed[name] + self.crash_hold):
                 continue
             for host in replica.hosts:
-                if host.current_vip:
-                    held[host.current_vip] += 1
+                if host.item:
+                    held[host.item] += 1
         return held
 
     def run(self, until: float, events=()):
@@ -336,7 +340,7 @@ class FleetSim:
                 for replica in self.replicas.values():
                     if replica.alive:
                         live_host_time += span * len(replica.hosts)
-                        unserved += span * sum(1 for h in replica.hosts if h.current_vip is None)
+                        unserved += span * sum(1 for h in replica.hosts if h.item is None)
             last = self.now = t
             if next_event <= t:
                 events.pop(0)[1]()  # includes events at exactly `until`

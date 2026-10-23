@@ -6,12 +6,12 @@ import pytest
 from helpers import OTHER_SECRET, SECRET, UNREACHABLE, _InProcessDead, _KeyProvider, _service, _vip_cfg
 
 from dead.client.providers import DeadEntropyProvider, StandardRandomProvider
-from dead.coord.pool import VIPPool
 from dead.service.epochs import (
     HMACKeySchedule,
     secret_id,
 )
 from examples.ofrhm.app import build_vip_pool, default_quarantine_s
+from examples.ofrhm.pool import VIPPool
 
 
 def test_controller_wiring_activates_coordination_or_fails_at_startup():
