@@ -17,6 +17,7 @@ dev = ["dead-entropy-service[service,client,examples]", "pytest", "httpx2", "pyt
 
 [project.scripts]
 dead-service = "dead.service.__main__:main"
+dead = "dead.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/dead"]
@@ -42,4 +43,4 @@ ignore = ["E741"]
 [tool.mypy]
 python_version = "3.11"
 # client/ and the example come in phase 3
-files = ["src/dead/coord", "src/dead/service"]
+files = ["src/dead/coord", "src/dead/service", "src/dead/cli.py"]
