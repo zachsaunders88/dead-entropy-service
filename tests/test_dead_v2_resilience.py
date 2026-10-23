@@ -728,6 +728,15 @@ def _wait_for(predicate, timeout):
     return None
 
 
+def test_reseed_without_any_entropy_is_refused():
+    reseeder = Reseeder(EntropyMixingNetwork(), use_os_entropy=False)
+    with pytest.raises(ValueError, match="no entropy"):
+        reseeder.reseed_event("manual")
+    assert reseeder.reseed_count == 0
+    reseeder.reseed_event("manual", b"\x01" * 32)
+    assert reseeder.reseed_count == 1
+
+
 def test_reseeder_death_is_reported():
     from dead.service.app import dead_health
 

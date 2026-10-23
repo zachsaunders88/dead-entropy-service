@@ -184,10 +184,12 @@ class Reseeder:
         Trigger a reseed due to an event.
         If entropy is None and use_os_entropy==True, uses os.urandom.
         """
-        if entropy is None and self.use_os_entropy:
+        if entropy is None:
+            if not self.use_os_entropy:
+                raise ValueError(f"reseed {event_name!r} has no entropy: none given and use_os_entropy is off")
             self.emn.reseed_from_os()
         else:
-            self.emn.inject_entropy(entropy)  # type: ignore[arg-type]
+            self.emn.inject_entropy(entropy)
 
         # Auditing
         self.reseed_count += 1
