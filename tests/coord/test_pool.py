@@ -11,7 +11,7 @@ from collections import Counter
 import pytest
 from helpers import SCOPE, SECRET, _KeyProvider
 
-from dead.client.providers import StandardRandomProvider
+from dead.client.providers import SecretsProvider, StandardRandomProvider
 from dead.coord.params import CoordinationParams
 from dead.coord.pool import CoordinatedPool, Holder
 from dead.service.epochs import HMACKeySchedule
@@ -223,3 +223,7 @@ def _async_fleet_duplicates(k, m, T, n, intervals, seed):
 @pytest.mark.parametrize("n,m,T,seed", [(30, 1, 2, 1), (254, 2, 2, 2), (254, 1, 10, 3)])
 def test_asynchronous_fleet_never_collides(n, m, T, seed):
     assert _async_fleet_duplicates(5, m, T, n, intervals=300, seed=seed) == 0
+
+
+def test_default_provider_is_the_os_csprng():
+    assert isinstance(CoordinatedPool(_items(4)).provider, SecretsProvider)

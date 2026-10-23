@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
-from dead.client.providers import CoordinationSplit, EntropyProvider, StandardRandomProvider
+from dead.client.providers import CoordinationSplit, EntropyProvider, SecretsProvider
 from dead.coord.params import CoordinationParams
 from dead.coord.partition import DriftingLanePartition
 
@@ -50,7 +50,7 @@ class CoordinatedPool:
         if len(set(self.items)) != len(self.items):
             raise ValueError("Pool contains duplicates")
         self.reuse_window_s = reuse_window_s
-        self.provider: EntropyProvider = provider if provider else StandardRandomProvider()
+        self.provider: EntropyProvider = provider if provider else SecretsProvider()
         self.member_id = member_id
         self.scope = scope
         self.max_history = max_history
