@@ -33,7 +33,9 @@ logger = logging.getLogger(__name__)
 
 
 class Health:
-    def __init__(self):
+    """Fail-loud record of failures, fail-overs and withdrawals, for a /health endpoint."""
+
+    def __init__(self) -> None:
         self._lock = threading.Lock()
         self.failures: Counter = Counter()
         self.fallbacks: Counter = Counter()

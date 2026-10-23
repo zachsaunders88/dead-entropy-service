@@ -11,6 +11,8 @@ logger = logging.getLogger(__name__)
 
 
 class EntropyProvider(abc.ABC):
+    """Where draws come from: choice() picks an item, get_jitter() a delay."""
+
     @abc.abstractmethod
     def choice(self, seq, **kwargs):
         pass
@@ -34,11 +36,15 @@ class EntropyProvider(abc.ABC):
 
 
 class StandardRandomProvider(EntropyProvider):
+    """Python's random: predictable, kept only to demonstrate the S5 failure."""
+
     def choice(self, seq, **kwargs):
         return random.choice(seq)
 
 
 class SecretsProvider(EntropyProvider):
+    """The OS CSPRNG, for members that don't coordinate."""
+
     def choice(self, seq, **kwargs):
         return secrets.choice(seq)
 
@@ -87,7 +93,7 @@ class WeakBootProvider(EntropyProvider):
 
 
 class CoordinationSplit(RuntimeError):
-    """This replica can no longer be shown to share the fleet's lane inputs."""
+    """This member can no longer be shown to share the scope's lane inputs."""
 
 
 class DeadEntropyProvider(EntropyProvider):

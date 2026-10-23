@@ -57,6 +57,8 @@ class LaneMember(Protocol):
 
 
 class LaneLease:
+    """Holds one lane of a scope for a pool configured with leased=True; call tick() on every poll."""
+
     def __init__(
         self,
         transport,

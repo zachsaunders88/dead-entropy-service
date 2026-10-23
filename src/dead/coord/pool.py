@@ -32,6 +32,8 @@ class Holder:
 
 
 class CoordinatedPool:
+    """One member's view of a scope's pool: draws items for its holders, inside its lane once configured."""
+
     def __init__(
         self,
         items: Iterable,

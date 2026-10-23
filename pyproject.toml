@@ -42,5 +42,4 @@ ignore = ["E741"]
 
 [tool.mypy]
 python_version = "3.11"
-# client/ and the example come in phase 3
-files = ["src/dead/coord", "src/dead/service", "src/dead/cli.py"]
+files = ["src/dead"]

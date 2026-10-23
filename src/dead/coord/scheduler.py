@@ -21,6 +21,8 @@ WAKE_CAP_S = 1.0
 
 
 class JitteredScheduler:
+    """Fires each holder at its own jittered deadline and keeps the member safe between draws."""
+
     def __init__(
         self,
         pool: CoordinatedPool,

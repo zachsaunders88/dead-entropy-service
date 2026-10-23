@@ -1,2 +1,2 @@
 """DEAD daemon"""
-# don't import app here, it starts the reseeder thread and needs fastapi
+# app is not imported here, it needs fastapi (the [service] extra)
