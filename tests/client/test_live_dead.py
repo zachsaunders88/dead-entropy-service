@@ -8,7 +8,7 @@ import pytest
 import requests
 from helpers import POOL_CIDR, SCOPE, SECRET, UNREACHABLE, _host, _wait_for
 
-from dead.client.health import DeadHealth
+from dead.client.health import Health
 from dead.client.lease import LeaseConflict
 from dead.client.providers import DeadEntropyProvider
 from dead.service.epochs import (
@@ -55,7 +55,7 @@ def test_controller_sees_dead_degraded(live_dead_failing_reseeder):
     body = requests.get(f"{url}/health").json()
     assert body["status"] == "degraded" and "reseed_stale" in body["reasons"]
     assert "secret_ephemeral" in body["warnings"]
-    health = DeadHealth()
+    health = Health()
     provider = DeadEntropyProvider(url, health=health)
     assert health.status == "healthy"
     provider.get_jitter(1.0, 0.5)  # one ordinary scheduler call

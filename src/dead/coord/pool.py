@@ -184,10 +184,9 @@ class CoordinatedPool:
         if self.lane_index is None:
             raise RuntimeError("No lane leased")
         if now < self.lane_usable_from:
-            # golden pins this wording, it changes with the health rename
             raise RuntimeError(
                 f"Lane {self.lane_index} unusable until its previous holder's "
-                f"addresses are stale ({self.lane_usable_from - now:.1f} s)"
+                f"items are stale ({self.lane_usable_from - now:.1f} s)"
             )
         lane, quarantined = self.lane_candidates(now)
         hard = [a for a in lane if a not in self.in_use and a not in quarantined]

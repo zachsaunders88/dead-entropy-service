@@ -11,7 +11,7 @@ import time
 import pytest
 from helpers import SECRET, UNREACHABLE, _Clock, _fleet, _host, _KeyProvider, _leased_pool, _wait_for
 
-from dead.client.health import DeadHealth
+from dead.client.health import Health
 from dead.client.lease import LaneLease, LocalLeaseTransport
 from dead.client.providers import DeadEntropyProvider
 from dead.coord.scheduler import MutationScheduler
@@ -46,7 +46,7 @@ def _restored_host():
 def test_startup_refuses_to_run_without_dead():
     from examples.ofrhm.pool import VIPPool
 
-    health = DeadHealth()
+    health = Health()
     pool = VIPPool("10.0.1.0/28", entropy_provider=DeadEntropyProvider(UNREACHABLE))
     scheduler = MutationScheduler(pool, [_restored_host()], health=health, startup_timeout_s=0.6)
     with pytest.raises(RuntimeError, match="refusing to start"):
@@ -58,7 +58,7 @@ def test_startup_refuses_to_run_without_dead():
 def test_startup_waits_for_dead_then_starts():
     from examples.ofrhm.pool import VIPPool
 
-    health = DeadHealth()
+    health = Health()
     pool = VIPPool("10.0.1.0/28", entropy_provider=_FlakyDead(failures=2))
     scheduler = MutationScheduler(pool, [_restored_host()], health=health, startup_timeout_s=5)
     scheduler.start()
@@ -75,7 +75,7 @@ def test_host_is_withdrawn_before_its_address_can_be_taken_and_restored_after():
     pool = _fleet(3, epoch_length_s=30.0, quarantine_s=33.5)[0]
     provider = pool.entropy_provider
     get_keys = provider.get_epoch_keys
-    health = DeadHealth()
+    health = Health()
     host = HostRecord("h1", "host-1", "10.0.0.1", "s1", 30)
     scheduler = MutationScheduler(pool, [host], health=health)
     poll = lambda t: scheduler.poll_once(t, mutate=lambda h: scheduler.mutate_host_at(h, t))
@@ -146,7 +146,7 @@ def test_clock_jump_triggers_restore():
 def test_restore_failure_is_signalled_not_blocking():
     from examples.ofrhm.pool import VIPPool as Pool
 
-    health = DeadHealth()
+    health = Health()
     pool = Pool("10.0.1.0/28", entropy_provider=DeadEntropyProvider(UNREACHABLE))
     scheduler = MutationScheduler(pool, [_restored_host()], health=health, startup_timeout_s=10)
     scheduler.request_restore("hook")
@@ -182,7 +182,7 @@ def test_per_host_scheduler_still_reports_a_lost_dead_within_a_wake():
     # show only at the next mutation, up to I + R later.
     from examples.ofrhm.pool import VIPPool as Pool
 
-    health = DeadHealth()
+    health = Health()
     provider = DeadEntropyProvider(UNREACHABLE, health=health)
     pool = Pool("10.0.1.0/28", entropy_provider=SecretsProvider_for_test())
     host = HostRecord("h1", "host-1", "10.0.0.1", "s1", 30)

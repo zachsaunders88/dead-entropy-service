@@ -328,7 +328,7 @@
       "last_error": {},
       "status": "healthy",
       "withdrawals": 2,
-      "withdrawn_hosts": {}
+      "withdrawn": {}
      },
      "times": [
       [
@@ -364,7 +364,7 @@
       "last_error": {},
       "status": "healthy",
       "withdrawals": 2,
-      "withdrawn_hosts": {}
+      "withdrawn": {}
      },
      "times": [
       [
@@ -395,7 +395,7 @@
       "last_error": {},
       "status": "withdrawn",
       "withdrawals": 2,
-      "withdrawn_hosts": {
+      "withdrawn": {
        "bh0": 3.0,
        "bh1": 3.0
       }
@@ -427,7 +427,7 @@
       "last_error": {},
       "status": "healthy",
       "withdrawals": 0,
-      "withdrawn_hosts": {}
+      "withdrawn": {}
      },
      "times": [
       [
@@ -456,11 +456,11 @@
       },
       "fallbacks": {},
       "last_error": {
-       "allocation": "Lane 0 unusable until its previous holder's addresses are stale (0.0 s)"
+       "allocation": "Lane 0 unusable until its previous holder's items are stale (0.0 s)"
       },
       "status": "healthy",
       "withdrawals": 0,
-      "withdrawn_hosts": {}
+      "withdrawn": {}
      },
      "times": [
       [
@@ -502,7 +502,7 @@
       "last_error": {},
       "status": "healthy",
       "withdrawals": 2,
-      "withdrawn_hosts": {}
+      "withdrawn": {}
      },
      "times": [
       [
@@ -538,7 +538,7 @@
       "last_error": {},
       "status": "healthy",
       "withdrawals": 2,
-      "withdrawn_hosts": {}
+      "withdrawn": {}
      },
      "times": [
       [
@@ -568,7 +568,7 @@
       "last_error": {},
       "status": "withdrawn",
       "withdrawals": 2,
-      "withdrawn_hosts": {
+      "withdrawn": {
        "bh0": 3.0,
        "bh1": 3.0
       }
@@ -600,7 +600,7 @@
       "last_error": {},
       "status": "healthy",
       "withdrawals": 0,
-      "withdrawn_hosts": {}
+      "withdrawn": {}
      },
      "times": [
       [
@@ -629,11 +629,11 @@
       },
       "fallbacks": {},
       "last_error": {
-       "allocation": "Lane 0 unusable until its previous holder's addresses are stale (0.0 s)"
+       "allocation": "Lane 0 unusable until its previous holder's items are stale (0.0 s)"
       },
       "status": "healthy",
       "withdrawals": 0,
-      "withdrawn_hosts": {}
+      "withdrawn": {}
      },
      "times": [
       [
@@ -675,7 +675,7 @@
       "last_error": {},
       "status": "healthy",
       "withdrawals": 2,
-      "withdrawn_hosts": {}
+      "withdrawn": {}
      },
      "times": [
       [
@@ -709,7 +709,7 @@
       "last_error": {},
       "status": "healthy",
       "withdrawals": 2,
-      "withdrawn_hosts": {}
+      "withdrawn": {}
      },
      "times": [
       [
@@ -739,7 +739,7 @@
       "last_error": {},
       "status": "withdrawn",
       "withdrawals": 2,
-      "withdrawn_hosts": {
+      "withdrawn": {
        "bh0": 3.0,
        "bh1": 3.0
       }
@@ -771,7 +771,7 @@
       "last_error": {},
       "status": "healthy",
       "withdrawals": 0,
-      "withdrawn_hosts": {}
+      "withdrawn": {}
      },
      "times": [
       [
@@ -800,11 +800,11 @@
       },
       "fallbacks": {},
       "last_error": {
-       "allocation": "Lane 0 unusable until its previous holder's addresses are stale (0.0 s)"
+       "allocation": "Lane 0 unusable until its previous holder's items are stale (0.0 s)"
       },
       "status": "healthy",
       "withdrawals": 0,
-      "withdrawn_hosts": {}
+      "withdrawn": {}
      },
      "times": [
       [
@@ -847,7 +847,7 @@
       "last_error": {},
       "status": "healthy",
       "withdrawals": 2,
-      "withdrawn_hosts": {}
+      "withdrawn": {}
      },
      "times": [
       [
@@ -882,7 +882,7 @@
       "last_error": {},
       "status": "healthy",
       "withdrawals": 2,
-      "withdrawn_hosts": {}
+      "withdrawn": {}
      },
      "times": [
       [
@@ -913,7 +913,7 @@
       "last_error": {},
       "status": "withdrawn",
       "withdrawals": 2,
-      "withdrawn_hosts": {
+      "withdrawn": {
        "bh0": 3.0,
        "bh1": 3.0
       }
@@ -945,7 +945,7 @@
       "last_error": {},
       "status": "healthy",
       "withdrawals": 0,
-      "withdrawn_hosts": {}
+      "withdrawn": {}
      },
      "times": [
       [
@@ -974,11 +974,11 @@
       },
       "fallbacks": {},
       "last_error": {
-       "allocation": "Lane 0 unusable until its previous holder's addresses are stale (0.0 s)"
+       "allocation": "Lane 0 unusable until its previous holder's items are stale (0.0 s)"
       },
       "status": "healthy",
       "withdrawals": 0,
-      "withdrawn_hosts": {}
+      "withdrawn": {}
      },
      "times": [
       [

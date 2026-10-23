@@ -6,7 +6,7 @@ that disagrees with DEAD fails closed.
 import pytest
 from helpers import OTHER_SECRET, SECRET, _host, _InProcessDead, _service
 
-from dead.client.health import DeadHealth
+from dead.client.health import Health
 from dead.client.providers import CoordinationSplit
 from dead.coord.scheduler import MutationScheduler
 from examples.ofrhm.pool import HostRecord, VIPPool
@@ -18,7 +18,7 @@ def test_secret_change_fails_closed():
         "10.0.9.0/26", reuse_timeout_s=2, entropy_provider=provider, replica_id="0", coordination_scope="split"
     )
     pool.configure_lanes(3, epoch_length_s=30.0, quarantine_s=33.5)
-    health = DeadHealth()
+    health = Health()
     host = HostRecord("h1", "host-1", "10.0.0.1", "s1", 30)
     scheduler = MutationScheduler(pool, [host], health=health)
     poll = lambda t: scheduler.poll_once(t, mutate=lambda h: scheduler.mutate_host_at(h, t))

@@ -99,7 +99,7 @@ class DeadEntropyProvider(EntropyProvider):
         import requests
 
         self.session = requests.Session()
-        # dead.client.health.DeadHealth; records fail-overs (S5 must be observable).
+        # dead.client.health.Health; records fail-overs (S5 must be observable).
         self.health = health
         # scope -> "schedule:secret_id" of the first epoch key seen, and DEAD's
         # epoch length. A later different source means DEAD's secret changed

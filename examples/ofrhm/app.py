@@ -4,7 +4,7 @@ import time
 
 from flask import Flask, jsonify, request
 
-from dead.client.health import DeadHealth
+from dead.client.health import Health
 from dead.client.lease import LaneLease
 from dead.coord.scheduler import MAX_POLL_GAP_S, MutationScheduler
 from examples.ofrhm.config import AppConfig, load_config
@@ -32,14 +32,14 @@ setup_logger("controller_wiring")
 logic: ControllerLogic = None
 scheduler: MutationScheduler = None
 config: AppConfig = None
-health: DeadHealth = None
+health: Health = None
 lease: LaneLease = None
 
 
 def init_controller(cfg_path: str):
     global logic, scheduler, config, health, lease
     config = load_config(cfg_path)
-    health = DeadHealth()
+    health = Health()
 
     # Initialize Hosts
     hosts = []

@@ -124,7 +124,7 @@ class LaneLease:
             if host.item:
                 self.pool.withdraw(host, now)
                 if self.health is not None:
-                    self.health.host_withdrawn(host.id, now, reason)
+                    self.health.withdrawn(host.id, now, reason)
 
     def _drop(self, hosts, now, reason):
         self._withdraw_all(hosts, now, reason)

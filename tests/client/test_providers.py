@@ -7,12 +7,12 @@ import random
 import pytest
 from helpers import UNREACHABLE
 
-from dead.client.health import DeadHealth
+from dead.client.health import Health
 from dead.client.providers import DeadEntropyProvider
 
 
 def test_jitter_falls_over_to_the_os_csprng_and_records_it(monkeypatch):
-    health = DeadHealth()
+    health = Health()
     provider = DeadEntropyProvider(UNREACHABLE, health=health)
 
     def forbidden():

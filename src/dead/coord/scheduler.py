@@ -245,7 +245,7 @@ class MutationScheduler:
             if host.item and now + self.poll_gap_s >= self.vip_pool.safe_until(host):
                 self.vip_pool.withdraw(host, now)
                 if self.health is not None:
-                    self.health.host_withdrawn(host.id, now, "address cannot be shown safe from other replicas")
+                    self.health.withdrawn(host.id, now, "item cannot be shown safe from other members")
                 else:
                     logger.critical(f"Holder {host.id} withdrawn: item cannot be shown safe")
 
@@ -290,4 +290,4 @@ class MutationScheduler:
         self.host_jitter.pop(host.id, None)  # fresh J for the next deadline
         if self.health is not None:
             self.health.success("allocation", stamp)
-            self.health.host_restored(host.id, stamp)
+            self.health.restored(host.id, stamp)

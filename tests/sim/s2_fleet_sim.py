@@ -54,7 +54,7 @@ import random
 from collections import Counter
 from typing import Dict, List, Optional
 
-from dead.client.health import DeadHealth
+from dead.client.health import Health
 from dead.client.lease import LaneLease, LocalLeaseTransport
 from dead.client.providers import EntropyProvider
 from dead.coord.params import CoordinationParams
@@ -136,7 +136,7 @@ class SimReplica:
             CoordinationParams(lane_count=sim.lanes, epoch_length_s=1.0, quarantine_s=sim.quarantine),
             leased=lane_index is None,
         )
-        self.health = DeadHealth()
+        self.health = Health()
         self.transport = LocalLeaseTransport(sim.table, clock=lambda: sim.now)
         self.lease = (
             LaneLease(self.transport, self.pool, poll_gap_s=POLL_GAP, health=self.health)
@@ -211,7 +211,7 @@ class SimReplica:
             host.id += "c"
         twin.pool.in_use = {item: hid + "c" for item, hid in twin.pool.in_use.items()}
         twin.pool.released = {hid + "c": list(h) for hid, h in twin.pool.released.items()}
-        twin.health = DeadHealth()
+        twin.health = Health()
         twin.transport = LocalLeaseTransport(self.sim.table, clock=lambda: self.sim.now)
         if self.lease is not None:
             twin.lease = copy.copy(self.lease)

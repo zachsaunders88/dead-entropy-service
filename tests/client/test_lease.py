@@ -8,7 +8,7 @@ import copy
 import pytest
 from helpers import SECRET, _Clock, _host, _KeyProvider, _leased_pool, _split_pool
 
-from dead.client.health import DeadHealth
+from dead.client.health import Health
 from dead.client.lease import LaneLease, LocalLeaseTransport
 from dead.service.epochs import HMACKeySchedule
 from dead.service.leases import LaneLeaseTable
@@ -66,7 +66,7 @@ def test_lease_is_given_up_before_expiry_when_dead_is_unreachable():
     table = LaneLeaseTable(ttl_s=90, stale_s=10)
     transport = LocalLeaseTransport(table, clock)
     pool = _leased_pool(1)
-    health = DeadHealth()
+    health = Health()
     lease = LaneLease(transport, pool, poll_gap_s=2.5, health=health)
     host = _host(0)
     lease.tick(0.0, [host])
@@ -108,7 +108,7 @@ def test_lease_authority_refuses_mismatched_fingerprint():
     table = LaneLeaseTable(ttl_s=90, stale_s=10)
     a_pool = _split_pool(_KeyProvider(HMACKeySchedule(SECRET), 1), swaps=1.0)
     b_pool = _split_pool(_KeyProvider(HMACKeySchedule(SECRET), 2), swaps=2.0)
-    health = DeadHealth()
+    health = Health()
     a = LaneLease(LocalLeaseTransport(table, clock), a_pool)
     b = LaneLease(LocalLeaseTransport(table, clock), b_pool, health=health)
     a.tick(clock.t, [])
