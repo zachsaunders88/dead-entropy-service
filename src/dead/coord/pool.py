@@ -1,6 +1,4 @@
-import hashlib
 import ipaddress
-import json
 import logging
 import math
 import time
@@ -8,7 +6,8 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
 
 from dead.client.providers import CoordinationSplit, EntropyProvider, StandardRandomProvider
-from dead.coord.partition import MAX_KEY_SPAN, DriftingLanePartition
+from dead.coord.params import CoordinationParams
+from dead.coord.partition import DriftingLanePartition
 
 logger = logging.getLogger("vip_allocator")
 
@@ -122,26 +121,29 @@ class VIPPool:
         leased: bool = False,
         max_mutation_gap_s: Optional[float] = None,
     ):
+        """configure() with the parameters spelled out; see CoordinationParams."""
+        self.configure(
+            CoordinationParams(
+                lane_count=fleet_size,
+                epoch_length_s=epoch_length_s,
+                quarantine_s=quarantine_s,
+                window_epochs=window_epochs,
+                swaps_per_epoch=swaps_per_epoch,
+                max_gap_s=max_mutation_gap_s,
+            ),
+            leased=leased,
+        )
+
+    def configure(self, params: CoordinationParams, leased: bool = False):
         """
         Switch this pool to DEAD v2.0 drifting-lane coordination.
 
         Requires a coordination_scope, an entropy provider exposing
         get_epoch_keys(scope, start, end), and either replica_id in
-        0..fleet_size-1 (static lanes) or leased=True, in which case
-        fleet_size is the scope's lane count and the lane is assigned later
-        by set_lane (dead/client/lease.py). Every replica in the fleet
-        must use the same pool, fleet_size, epoch length, swaps_per_epoch and
-        window_epochs, or their partitions will differ.
-        swaps_per_epoch (mean transpositions per epoch, may be fractional)
-        defaults to the smallest value that mixes the layout within the window;
-        more drift costs lane capacity to quarantine without lowering exposure
-        much further.
-
-        quarantine_s must cover the longest gap between two mutations of one
-        host plus twice the clock skew between replicas; below that, an
-        address can reach its new owner while the old owner still holds it.
-        Given max_mutation_gap_s (interval + firing jitter + one poll), a
-        quarantine below it is refused.
+        0..lane_count-1 (static lanes) or leased=True, in which case the lane
+        is assigned later by set_lane (dead/client/lease.py). Every replica in
+        the scope must use the same pool and params, or their partitions will
+        differ (the coordination fingerprint catches that).
         """
         if not self.coordination_scope:
             raise ValueError("Lane coordination requires a coordination_scope")
@@ -154,41 +156,26 @@ class VIPPool:
                 index = int(self.replica_id)  # type: ignore[arg-type]
             except (TypeError, ValueError):
                 raise ValueError(f"replica_id must be an integer, got {self.replica_id!r}") from None
-            if not 0 <= index < fleet_size:
-                raise ValueError(f"replica_id {index} outside 0..{fleet_size - 1}")
-        if quarantine_s < 0 or quarantine_s > 64 * epoch_length_s:
-            raise ValueError("quarantine_s must be in 0..64 epochs")
-        if max_mutation_gap_s is not None and quarantine_s < max_mutation_gap_s:
-            raise ValueError(
-                f"quarantine_s {quarantine_s} is below the longest mutation gap "
-                f"{max_mutation_gap_s} (interval + jitter + poll): an address could "
-                f"reach a new lane while its old holder still has it"
-            )
-        if not 1 <= window_epochs <= MAX_KEY_SPAN - 66:
-            raise ValueError(f"window_epochs must be in 1..{MAX_KEY_SPAN - 66}")
-        floor = DriftingLanePartition.mixing_floor(len(self.available_vips))
-        if swaps_per_epoch is None:
-            swaps_per_epoch = floor / window_epochs
-        elif swaps_per_epoch * window_epochs < floor:
-            raise ValueError(
-                f"swaps_per_epoch * window_epochs = {swaps_per_epoch * window_epochs:.0f} does not mix "
-                f"a pool of {len(self.available_vips)} (needs at least {math.ceil(floor)})"
-            )
+            if not 0 <= index < params.lane_count:
+                raise ValueError(f"replica_id {index} outside 0..{params.lane_count - 1}")
+        params = params.resolve(len(self.available_vips))
+        assert params.swaps_per_epoch is not None
 
-        self.lane_count = fleet_size
+        self.params = params
+        self.lane_count = params.lane_count
         self.lane_index = index
         self.lane_usable_from = float("-inf")
-        self.epoch_length_s = epoch_length_s
-        self.quarantine_s = quarantine_s
-        self.swaps_per_epoch = swaps_per_epoch
-        self.window_epochs = window_epochs
+        self.epoch_length_s = params.epoch_length_s
+        self.quarantine_s = params.quarantine_s
+        self.swaps_per_epoch = params.swaps_per_epoch
+        self.window_epochs = params.window_epochs
         self.coordination_fp = None
         self.coordination_split = None
         self.lanes = DriftingLanePartition(
             self.available_vips,
-            fleet_size,
-            swaps_per_epoch,
-            window_epochs,
+            params.lane_count,
+            params.swaps_per_epoch,
+            params.window_epochs,
             keys_for=self._fetch_epoch_keys,
         )
 
@@ -219,16 +206,7 @@ class VIPPool:
         return getattr(self.entropy_provider, "key_sources", {}).get(self.coordination_scope)
 
     def _fingerprint(self) -> str:
-        inputs = dict(
-            key_source=self.key_source(),
-            pool=sorted(self.available_vips),
-            lanes=self.lane_count,
-            epoch_length_s=self.epoch_length_s,
-            swaps_per_epoch=self.swaps_per_epoch,
-            window_epochs=self.window_epochs,
-            quarantine_s=self.quarantine_s,
-        )
-        return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()[:16]
+        return self.params.fingerprint(self.key_source(), self.available_vips)
 
     def coordination_fingerprint(self, now: float) -> str:
         """

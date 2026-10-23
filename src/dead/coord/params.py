@@ -1,0 +1,85 @@
+"""Lane parameters every member of a scope must share, and their checks."""
+
+import hashlib
+import json
+import math
+from dataclasses import dataclass, replace
+from typing import Iterable, Optional
+
+from .partition import MAX_KEY_SPAN, DriftingLanePartition
+
+MAX_QUARANTINE_EPOCHS = 64
+MAX_WINDOW_EPOCHS = MAX_KEY_SPAN - 66  # leaves room for the quarantine lookback in one key batch
+
+
+@dataclass(frozen=True)
+class CoordinationParams:
+    """
+    lane_count       lanes in the scope (static: the fleet size; leased: the most members)
+    epoch_length_s   must match DEAD's DEAD_EPOCH_LENGTH_S
+    quarantine_s     hold-off for items entering a lane; must cover the longest gap
+                     between two draws of a holder plus twice the clock skew
+    window_epochs    epoch keys that fix the partition
+    swaps_per_epoch  mean transpositions per epoch, may be fractional; None picks the
+                     smallest value that mixes the pool within the window. More drift
+                     costs lane capacity to quarantine without lowering exposure much
+    max_gap_s        longest gap between two draws of a holder, if known; a quarantine
+                     below it is refused. Not part of the fingerprint.
+    """
+
+    lane_count: int
+    epoch_length_s: float
+    quarantine_s: float
+    window_epochs: int = 120
+    swaps_per_epoch: Optional[float] = None
+    max_gap_s: Optional[float] = None
+
+    @staticmethod
+    def mixing_floor(pool_size: int) -> float:
+        """Total transpositions the window needs to mix a pool of this size (n ln n)."""
+        return DriftingLanePartition.mixing_floor(pool_size)
+
+    def resolve(self, pool_size: int) -> "CoordinationParams":
+        """Check against a pool of pool_size items; returns a copy with swaps_per_epoch filled in."""
+        if self.epoch_length_s <= 0:
+            raise ValueError("epoch_length_s must be positive")
+        if self.quarantine_s < 0 or self.quarantine_s > MAX_QUARANTINE_EPOCHS * self.epoch_length_s:
+            raise ValueError("quarantine_s must be in 0..64 epochs")
+        if self.max_gap_s is not None and self.quarantine_s < self.max_gap_s:
+            raise ValueError(
+                f"quarantine_s {self.quarantine_s} is below the longest gap between draws "
+                f"{self.max_gap_s}: an item could reach a new lane while its old holder still has it"
+            )
+        if not 1 <= self.window_epochs <= MAX_WINDOW_EPOCHS:
+            raise ValueError(f"window_epochs must be in 1..{MAX_WINDOW_EPOCHS}")
+        floor = self.mixing_floor(pool_size)
+        swaps = self.swaps_per_epoch
+        if swaps is None:
+            swaps = floor / self.window_epochs
+        elif swaps * self.window_epochs < floor:
+            raise ValueError(
+                f"swaps_per_epoch * window_epochs = {swaps * self.window_epochs:.0f} does not mix "
+                f"a pool of {pool_size} (needs at least {math.ceil(floor)})"
+            )
+        if not 1 <= self.lane_count <= pool_size:
+            raise ValueError(f"lane_count must be in 1..{pool_size}")
+        return replace(self, swaps_per_epoch=swaps)
+
+    def fingerprint(self, key_source: Optional[str], items: Iterable[str]) -> str:
+        """
+        Hash of every input members must share for their lanes to agree: the
+        epoch-key source, the pool and the lane parameters. Members with equal
+        fingerprints compute equal lanes.
+        """
+        if self.swaps_per_epoch is None:
+            raise ValueError("fingerprint needs resolved params")
+        inputs = dict(
+            key_source=key_source,
+            pool=sorted(items),
+            lanes=self.lane_count,
+            epoch_length_s=self.epoch_length_s,
+            swaps_per_epoch=self.swaps_per_epoch,
+            window_epochs=self.window_epochs,
+            quarantine_s=self.quarantine_s,
+        )
+        return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()[:16]
