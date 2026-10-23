@@ -1,31 +1,30 @@
 """
-Controller side of DEAD v2.0 lane leases (DEAD side: dead/service/leases.py).
+Member side of DEAD v2.0 lane leases (DEAD side: dead/service/leases.py).
 
-With leasing, a replica has no configured replica_id. It leases a lane of a
+With leasing, a member has no configured lane index. It leases a lane of a
 fixed lane count from DEAD, renews it on every scheduler poll that falls due,
-and gives it up when it leaves. A replica that cannot keep its lease withdraws
-every host before the lease can pass to anyone else:
+and gives it up when it leaves. A member that cannot keep its lease withdraws
+every holder before the lease can pass to anyone else:
 
-  lost or forked   DEAD says the lease is no longer this replica's (it lapsed,
+  lost or forked   DEAD says the lease is no longer this member's (it lapsed,
                    or a snapshot clone was detected): withdraw at once, then
                    lease again.
   unreachable      DEAD cannot be reached to renew: keep serving until one
                    poll before the local expiry, then withdraw. DEAD does not
                    hand the lane out as safe until its own expiry plus stale_s.
-  mismatch         This replica's coordination fingerprint (key source, pool,
+  mismatch         This member's coordination fingerprint (key source, pool,
                    lane parameters) differs from the lane holders': it would
-                   compute different lanes, so it gets none and its hosts stay
-                   withdrawn. Recorded as a lease failure.
+                   compute different lanes, so it gets none and its holders
+                   stay withdrawn. Recorded as a lease failure.
 
 Each lease also sets the pool's instance tag, a hash of the lease token, which
-DEAD mixes into every draw's context. Snapshot clones share host ids and,
+DEAD mixes into every draw's context. Snapshot clones share holder ids and,
 with DEAD in the same image, the EMN state too; once fork detection makes each
 lease again, their draws differ even if the kernel generator was cloned.
 (The hash keeps the bearer token out of entropy requests and logs.)
 
-A newly leased lane can carry a previous holder's addresses, so allocation in
-it waits until the `usable_from` time DEAD returns, converted to this
-replica's clock.
+A newly leased lane can carry a previous holder's items, so draws in it wait
+until the `usable_from` time DEAD returns, converted to this member's clock.
 
 Transports: DeadEntropyProvider (HTTP) and LocalLeaseTransport (in-process,
 for tests and simulation).
@@ -33,9 +32,27 @@ for tests and simulation).
 
 import hashlib
 import logging
-from typing import Callable, List, Optional
+from typing import Callable, Optional, Protocol, Sequence
 
-logger = logging.getLogger("membership")
+from dead.coord.pool import Holder
+
+logger = logging.getLogger(__name__)
+
+
+class LaneMember(Protocol):
+    """What LaneLease needs from a pool; CoordinatedPool has all of it."""
+
+    scope: Optional[str]
+    lanes: object
+    lane_count: int
+    lane_index: Optional[int]
+    instance_tag: str
+
+    def coordination_fingerprint(self, now: float) -> str: ...
+
+    def set_lane(self, index: Optional[int], usable_from: float = ...) -> None: ...
+
+    def withdraw(self, holder: Holder, now: float) -> None: ...
 
 
 class LeaseConflict(Exception):
@@ -78,7 +95,7 @@ class LaneLease:
     def __init__(
         self,
         transport,
-        pool,
+        pool: LaneMember,
         renew_fraction: float = 1 / 3,
         poll_gap_s: float = 2.5,
         health=None,
@@ -86,7 +103,7 @@ class LaneLease:
         on_fork: Optional[Callable[[float, str], None]] = None,
     ):
         if pool.lanes is None or pool.lane_index is not None:
-            raise ValueError("LaneLease needs a pool configured with configure_lanes(leased=True)")
+            raise ValueError("LaneLease needs a pool configured with configure(params, leased=True)")
         self.transport = transport
         self.pool = pool
         self.scope = pool.scope
@@ -119,15 +136,15 @@ class LaneLease:
         else:
             logger.critical("DEAD lease service unavailable: %s", error)
 
-    def _withdraw_all(self, hosts, now, reason):
-        for host in hosts:
-            if host.item:
-                self.pool.withdraw(host, now)
+    def _withdraw_all(self, holders, now, reason):
+        for holder in holders:
+            if holder.item:
+                self.pool.withdraw(holder, now)
                 if self.health is not None:
-                    self.health.withdrawn(host.id, now, reason)
+                    self.health.withdrawn(holder.id, now, reason)
 
-    def _drop(self, hosts, now, reason):
-        self._withdraw_all(hosts, now, reason)
+    def _drop(self, holders, now, reason):
+        self._withdraw_all(holders, now, reason)
         self.pool.set_lane(None)
         self.pool.instance_tag = ""
         self.lane = self.token = None
@@ -145,7 +162,7 @@ class LaneLease:
     def _fp(self, now):
         return self.pool.coordination_fingerprint(now) if self.send_fingerprint else None
 
-    def acquire(self, now: float, hosts: List) -> bool:
+    def acquire(self, now: float, holders: Sequence[Holder]) -> bool:
         try:
             grant = self.transport.lease_acquire(self.scope, self.lanes, fp=self._fp(now))
         except LeaseConflict as e:
@@ -157,7 +174,7 @@ class LaneLease:
             self._unavailable(e, now)
             return False
         self._ok(now)
-        self._withdraw_all(hosts, now, "joining a new lane")
+        self._withdraw_all(holders, now, "joining a new lane")
         self.lane, self.token, self.counter = grant["lane"], grant["token"], grant["counter"]
         usable_from = now + (grant["usable_from"] - grant["now"])
         self.pool.set_lane(self.lane, usable_from)
@@ -166,10 +183,10 @@ class LaneLease:
         logger.info("Leased lane %d (usable in %.1f s)", self.lane, max(0.0, usable_from - now))
         return True
 
-    def tick(self, now: float, hosts: List):
+    def tick(self, now: float, holders: Sequence[Holder]):
         """Called on every scheduler poll."""
         if self.lane is None:
-            self.acquire(now, hosts)
+            self.acquire(now, holders)
             return
         if now < self.next_renewal:
             return
@@ -177,24 +194,24 @@ class LaneLease:
         try:
             grant = self.transport.lease_renew(self.scope, self.lane, self.token, self.counter, fp=self._fp(now))
         except LeaseConflict as e:
-            self._drop(hosts, now, f"lease {e.reason}")
+            self._drop(holders, now, f"lease {e.reason}")
             if self.on_fork is not None and e.reason in ("forked", "lost"):
                 self.on_fork(now, f"lease_{e.reason}")
-            self.acquire(now, hosts)
+            self.acquire(now, holders)
             return
         except Exception as e:
             self._unavailable(e, now)
             if now + self.poll_gap_s >= self.local_expiry:
-                self._drop(hosts, now, "lease expiring while DEAD is unreachable")
+                self._drop(holders, now, "lease expiring while DEAD is unreachable")
             return
         self._ok(now)
         self._schedule(now, grant["ttl_s"])
 
-    def release(self, now: float, hosts: List):
-        """Leave cleanly: withdraw every host, then return the lane."""
+    def release(self, now: float, holders: Sequence[Holder]):
+        """Leave cleanly: withdraw every holder, then return the lane."""
         if self.lane is None:
             return
-        self._withdraw_all(hosts, now, "replica leaving")
+        self._withdraw_all(holders, now, "member leaving")
         self.counter += 1
         try:
             self.transport.lease_release(self.scope, self.lane, self.token, self.counter)
