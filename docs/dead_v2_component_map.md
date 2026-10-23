@@ -4,6 +4,21 @@ State as of commit `5994596` (2026-10-15), after the DEAD v2.0 improvement plan 
 
 Synced to journal `d2bf322` (2026-10-19): the DEAD and coordination code is unchanged from `5994596`. The only code change is that the pool builder and timing defaults moved from `app.py` to `controller/wiring.py` (here `examples/ofrhm/wiring.py`), and `build_vip_pool` takes a `pool_cls` so a subclass can hook withdrawals. `app.py` re-exports them.
 
+Names below are the research repo's. In this repo the generic code has new names; the OF-RHM example keeps the old ones as adapters:
+
+| Research repo | This repo |
+|---|---|
+| `controller/dead/*` | `src/dead/service/*` (`server.py` → `app.py`, `epoch.py` → `epochs.py`) |
+| `VIPPool` lanes path | `dead.coord.pool.CoordinatedPool`; `VIPPool` is an adapter in `examples/ofrhm/pool.py` |
+| `VIPPool` slot path (v1.1) | dropped |
+| `HostRecord` | `dead.coord.pool.Holder`; `HostRecord` is an adapter in the example |
+| `configure_lanes` checks, fingerprint | `dead.coord.params.CoordinationParams` |
+| `lanes.py` | `dead.coord.partition`, `dead.coord.stream` |
+| `MutationScheduler` | `dead.coord.scheduler.JitteredScheduler` |
+| `DeadHealth` | `dead.client.health.Health` (snapshot key `withdrawn`) |
+| `membership.py` | `dead.client.lease` (`LaneLease`), `dead.client.transport` (`LocalDead`, `LeaseConflict`) |
+| `DeadEntropyProvider` HTTP calls | `dead.client.transport.DeadClient` |
+
 v2.0 has two halves. The **DEAD service** (`controller/dead/`) serves entropy, clock-aligned epoch keys and lane leases. The **controller side** (`controller/`) turns those into collision-free address allocation, per-host mutation timing and a fail-loud health policy.
 
 ---

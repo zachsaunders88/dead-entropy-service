@@ -184,7 +184,7 @@ def test_per_host_scheduler_still_reports_a_lost_dead_within_a_wake():
 
     health = Health()
     provider = DeadEntropyProvider(UNREACHABLE, health=health)
-    pool = Pool("10.0.1.0/28", entropy_provider=SecretsProvider_for_test())
+    pool = Pool("10.0.1.0/28", entropy_provider=SecretsProvider())
     host = HostRecord("h1", "host-1", "10.0.0.1", "s1", 30)
     pool._allocate_vip(host, "10.0.1.3", time.time())  # next due in about 30 s
     scheduler = JitteredScheduler(pool, [host], health=health, jitter_s=7.5)
@@ -199,12 +199,6 @@ def test_per_host_scheduler_still_reports_a_lost_dead_within_a_wake():
     finally:
         scheduler.running = False
         thread.join(timeout=3)
-
-
-def SecretsProvider_for_test():
-    from dead.client.providers import SecretsProvider
-
-    return SecretsProvider()
 
 
 def test_draw_callback_acts_on_each_new_item():
