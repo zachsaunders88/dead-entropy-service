@@ -4,7 +4,7 @@ DEAD HTTP service.
 /health is 200 'healthy' or 503 'degraded' with reasons (reseeder_dead,
 reseed_stale); an ephemeral epoch secret is a warning, not a 503. Every
 /entropy, /entropy_int, /epoch_key and /epoch_keys response also carries
-`dead_health`, so a controller learns DEAD is degraded on its next call
+`dead_health`, so a member learns DEAD is degraded on its next call
 without polling /health. Degraded DEAD keeps serving: outputs take fresh OS
 bytes on every call, so a stopped reseeder is a governance failure to signal,
 not an entropy failure to refuse service over.
@@ -127,9 +127,9 @@ def create_app() -> FastAPI:
     epoch_service = _build_epoch_service()
 
     # Lane leases (DEAD v2.0). DEAD_LEASE_TTL_S is how long a lease lasts without
-    # renewal; DEAD_LEASE_STALE_S is how long a lapsed holder's hosts may still be
-    # answering on their addresses (DNS TTL, open flows) plus the holder's reaction
-    # time. This table is per-instance: run one lease authority per scope.
+    # renewal; DEAD_LEASE_STALE_S is how long a lapsed member's holders may still be
+    # using their items (for addresses: DNS TTL, open flows) plus the member's
+    # reaction time. This table is per-instance: run one lease authority per scope.
     lease_table = LaneLeaseTable(
         ttl_s=float(os.environ.get("DEAD_LEASE_TTL_S", "90")),
         stale_s=float(os.environ.get("DEAD_LEASE_STALE_S", "10")),
@@ -247,7 +247,7 @@ def create_app() -> FastAPI:
 
     @app.post("/lane_lease/release")
     def lane_lease_release(scope: str, lane: int, token: str, counter: int):
-        """Give a lane back after withdrawing every host in it."""
+        """Give a lane back after withdrawing every holder in it."""
         return _lease_call(lease_table.release, scope, lane, token, counter)
 
     return app

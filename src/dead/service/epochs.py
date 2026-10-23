@@ -25,7 +25,7 @@ exposes only k_e under hmac but every earlier key of its block under chain;
 and each chain anchor is HMAC(secret, scope | block), so secret compromise
 exposes every key under either schedule. What the chain adds is local
 derivation (or authentication, by hashing back to a trusted key) of earlier
-keys within a block. Nothing in the controller uses that, and it stops at
+keys within a block. Nothing on the member side uses that, and it stops at
 block boundaries, so the chain is kept as an option only.
 
 Neither schedule serves a key for an epoch that has not started yet.
@@ -35,7 +35,7 @@ truncated to 8 bytes, and the schedule name. Together they identify the key
 source without revealing it, so replicas can tell when they are not drawing
 keys from the same secret (two sidecar DEADs with their own random secrets,
 say), which otherwise splits the fleet with every check passing. Operators can
-compute the id to pin in controller config with
+compute the id to pin in member config with
 
     python -m dead.service.epochs --secret-id <hex secret>
 """

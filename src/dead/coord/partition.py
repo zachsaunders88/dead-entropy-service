@@ -3,7 +3,7 @@ Drifting-lane partition for DEAD v2.0 coordinated allocation (S2).
 
 v1.1 shuffled each replica's *filtered* candidate list with the epoch key and
 took the slot at replica_id. The filtering uses replica-local state
-(in_use_map, history_by_host), so replicas with different histories shuffle
+(items in use, reuse history), so replicas with different histories shuffle
 different lists and the guarantee fails (S2 local-state investigation,
 documentation/results/S2_local_state_divergence_results.md).
 
@@ -42,11 +42,11 @@ Construction (sliding-window drift)
   check passing.)
 
 Transfers and quarantine
-  An address transfers into lane j at epoch t when it is in lane j at t and was
-  not at t-1. The allocator keeps it unusable by lane j until
+  An item transfers into lane j at epoch t when it is in lane j at t and was
+  not at t-1. The pool keeps it unusable by lane j until
   epoch_start(t) + quarantine. Any replica that held it before t lost it from
-  its lane by t, so its host has mutated off it by epoch_start(t) plus the
-  longest mutation gap, which the quarantine covers.
+  its lane by t, so its holder has moved off it by epoch_start(t) plus the
+  longest gap between draws, which the quarantine covers.
 
 An earlier prototype (tests/s2_coordination_strategies.py, DriftingPartition)
 accumulated swaps from a keyed deal without limit. It needed every key since

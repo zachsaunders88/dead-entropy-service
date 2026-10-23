@@ -15,13 +15,13 @@ and two clones restored from one snapshot share a replica ID and so a lane
             two renew, one of them eventually presents a counter DEAD has
             already seen (usually at the second renewal after the fork). DEAD
             then revokes the lease, and both replicas learn they have lost it,
-            one at once and the other at its next renewal. Both release their
-            hosts and lease again, and end up in different lanes.
-  release   A replica leaving cleanly withdraws its hosts first, so its lane is
+            one at once and the other at its next renewal. Both withdraw their
+            holders and lease again, and end up in different lanes.
+  release   A replica leaving cleanly withdraws its holders first, so its lane is
             free at once.
   expiry    A lease not renewed in time lapses. The holder may have crashed with
-            hosts still answering on their last addresses (cached DNS, open
-            flows), or may be cut off from DEAD and about to withdraw them, so
+            holders still using their last items (for addresses: cached DNS,
+            open flows), or may be cut off from DEAD and about to withdraw them, so
             the lane is not handed out as safe until stale_s after expiry.
   fork      After a revoked fork, either clone may hold addresses in the lane
             until its own lease would have lapsed, so the lane is safe from

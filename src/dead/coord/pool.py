@@ -97,9 +97,9 @@ class CoordinatedPool:
             try:
                 index = int(self.member_id)  # type: ignore[arg-type]
             except (TypeError, ValueError):
-                raise ValueError(f"replica_id must be an integer, got {self.member_id!r}") from None
+                raise ValueError(f"member_id must be an integer, got {self.member_id!r}") from None
             if not 0 <= index < params.lane_count:
-                raise ValueError(f"replica_id {index} outside 0..{params.lane_count - 1}")
+                raise ValueError(f"member_id {index} outside 0..{params.lane_count - 1}")
         params = params.resolve(len(self.items))
         assert params.swaps_per_epoch is not None
 
