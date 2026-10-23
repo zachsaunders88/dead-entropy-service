@@ -82,9 +82,7 @@ def build_vip_pool(vip_cfg, entropy_provider, pool_cls=VIPPool) -> VIPPool:
         logger.info(f"S2 coordination: drifting lanes, {who} of {vip_cfg.fleet_size}, quarantine {quarantine:.1f} s")
         check_secret_pin(pool, vip_cfg)
     elif vip_cfg.coordination_mode == "slot":
-        if not hasattr(entropy_provider, "get_epoch_key"):
-            raise ValueError("coordination_mode 'slot' requires the DEAD entropy provider")
-        logger.info(f"S2 coordination: DEAD v1.1 shuffled slot, replica {vip_cfg.replica_id}")
+        raise ValueError("coordination_mode 'slot' (DEAD v1.1) was dropped, it's kept in the research repo")
     else:
         raise ValueError(f"Unknown coordination_mode {vip_cfg.coordination_mode!r}")
     return pool

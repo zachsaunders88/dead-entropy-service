@@ -25,9 +25,7 @@ class VIPConfig(BaseModel):
         None, description="Scope ID shared by all replicas of one pool (fixes S2)"
     )
     replica_id: Optional[str] = Field(None, description="This replica's index, 0..fleet_size-1 (static lanes)")
-    coordination_mode: str = Field(
-        "lanes", description="'lanes' (DEAD v2.0 drifting lanes) or 'slot' (DEAD v1.1 shuffled slot)"
-    )
+    coordination_mode: str = Field("lanes", description="'lanes' (DEAD v2.0 drifting lanes), the only mode left")
     lane_assignment: str = Field(
         "static", description="'static' (lane = replica_id) or 'lease' (lane leased from DEAD)"
     )

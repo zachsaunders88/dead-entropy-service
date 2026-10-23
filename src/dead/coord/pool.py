@@ -3,7 +3,6 @@ import ipaddress
 import json
 import logging
 import math
-import random
 import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
@@ -401,44 +400,6 @@ class VIPPool:
 
         if not candidates:
             raise RuntimeError(f"No valid vIPs available for host {host.host_id}")
-
-        # Coordinated Permutation Logic (Fixes S2)
-        if self.coordination_scope and self.replica_id and hasattr(self.entropy_provider, "get_epoch_key"):
-            try:
-                epoch_key = self.entropy_provider.get_epoch_key(self.coordination_scope)
-
-                # Seed a PRNG with the epoch Key to get a deterministic shuffle for this window.
-                # random.Random(str) seeds from SHA-512 of the string, so the seed is stable,
-                # but shuffle() isn't promised stable across Python versions. Kept as is only
-                # so published v1.1 results reproduce; lanes use dead.coord.stream.KeyedStream.
-                r_perm = random.Random(epoch_key)
-
-                # Shuffle the candidate list deterministically for this epoch
-                # We sort first to ensure stability before shuffle
-                candidates = sorted(candidates)
-                r_perm.shuffle(candidates)
-
-                # Select index based on Replica ID
-                # Effectively partitions the shuffled pool
-                try:
-                    # If replica_id is numeric (explicit rank), use it directly
-                    # This guarantees non-collision if configured correctly (0, 1, 2...)
-                    slot_idx = int(self.replica_id) % len(candidates)
-
-                except (ValueError, TypeError):
-                    # Fallback to hash, which suffers from Birthday Paradox in small pools
-                    slot_idx = hash(self.replica_id) % len(candidates)
-
-                vip = candidates[slot_idx]
-
-                self._allocate_vip(host, vip, now)
-                return vip
-
-            except Exception as e:
-                # Fail-loud: a coordination failure must abort the allocation
-                # rather than revert to an uncoordinated draw, which would
-                # silently reintroduce S2 Birthday collisions.
-                raise RuntimeError(f"Epoch-key coordination failed: {e}") from e
 
         vip = self.entropy_provider.choice(candidates, context=self._context(host))
         self._allocate_vip(host, vip, now)
