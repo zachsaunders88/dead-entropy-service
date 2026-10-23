@@ -3,7 +3,7 @@ import threading
 import time
 from typing import Callable, Dict, List, Optional, Tuple
 
-from dead.coord.pool import HostRecord, VIPPool
+from dead.coord.pool import CoordinatedPool, Holder
 
 logger = logging.getLogger("mutation_scheduler")
 
@@ -17,8 +17,8 @@ WAKE_CAP_S = 1.0
 class MutationScheduler:
     def __init__(
         self,
-        vip_pool: VIPPool,
-        hosts: List[HostRecord],
+        vip_pool: CoordinatedPool,
+        hosts: List[Holder],
         health=None,
         lease=None,
         startup_timeout_s: float = 10.0,
@@ -79,7 +79,7 @@ class MutationScheduler:
         tag = getattr(self.vip_pool, "instance_tag", "")
         return {"context": f"{purpose}|{tag}" if tag else purpose}
 
-    def _start_offset(self, host: HostRecord, timeout_s: Optional[float] = None) -> float:
+    def _start_offset(self, host: Holder, timeout_s: Optional[float] = None) -> float:
         """
         Random offset in [0, mutation_interval_s] for the S4c fix.
 
@@ -88,8 +88,8 @@ class MutationScheduler:
         over to the OS CSPRNG (DEAD) is not allowed to: it retries DEAD for
         timeout_s (startup_timeout_s by default) and then raises.
         """
-        provider = self.vip_pool.entropy_provider
-        interval = host.mutation_interval_s
+        provider = self.vip_pool.provider
+        interval = host.interval_s
         if timeout_s is None:
             timeout_s = self.startup_timeout_s
         if not hasattr(provider, "lease_acquire"):
@@ -116,29 +116,24 @@ class MutationScheduler:
                 self.health.success("start_offset", time.time())
             return offset
 
-    def _fire_jitter(self, host: HostRecord) -> float:
+    def _fire_jitter(self, host: Holder) -> float:
         """This host's J for its current deadline (0 in shared-poll mode)."""
         if not self.mutation_jitter_s:
             return 0.0
-        j = self.host_jitter.get(host.host_id)
+        j = self.host_jitter.get(host.id)
         if j is None:
             R = self.mutation_jitter_s
             # Falls over to the OS CSPRNG with a recorded signal, as poll jitter does.
-            j = (
-                self.vip_pool.entropy_provider.get_jitter(
-                    R, jitter_fraction=1.0, **self._context(f"fire:{host.host_id}")
-                )
-                - R
-            )
-            self.host_jitter[host.host_id] = j
+            j = self.vip_pool.provider.get_jitter(R, jitter_fraction=1.0, **self._context(f"fire:{host.id}")) - R
+            self.host_jitter[host.id] = j
         return j
 
     def next_due(self) -> Optional[float]:
         """Earliest time a host falls due (per-host mode), or None."""
         times = [
-            h.history[-1][1] + h.mutation_interval_s + self._fire_jitter(h)
+            h.history[-1][1] + h.interval_s + self._fire_jitter(h)
             for h in self.hosts
-            if h.history and h.current_vip is not None
+            if h.history and h.item is not None
         ]
         return min(times) if times else None
 
@@ -162,7 +157,7 @@ class MutationScheduler:
                 # → first mutations fire at different times.
                 last_vip, _ = host.history[-1]
                 host.history[-1] = (last_vip, now - offset)
-            self.host_jitter.pop(host.host_id, None)
+            self.host_jitter.pop(host.id, None)
         self.restores.append((now, reason))
         if reason != "start":
             logger.warning(f"Restore detected ({reason}): mutation deadlines redrawn")
@@ -208,18 +203,16 @@ class MutationScheduler:
             self.thread.join()
         logger.info("Mutation scheduler stopped")
 
-    def _due(self, host: HostRecord, now: float) -> bool:
-        if host.current_vip is None and getattr(self.vip_pool, "lanes", None) is not None:
+    def _due(self, host: Holder, now: float) -> bool:
+        if host.item is None and getattr(self.vip_pool, "lanes", None) is not None:
             return True  # withdrawn or never placed: retry every poll
         last_mutation = host.history[-1][1] if host.history else 0.0
         if self.mutation_jitter_s:
             # Same expression as next_due, so a wake at that time fires.
-            return now >= last_mutation + host.mutation_interval_s + self._fire_jitter(host)
-        return now - last_mutation >= host.mutation_interval_s
+            return now >= last_mutation + host.interval_s + self._fire_jitter(host)
+        return now - last_mutation >= host.interval_s
 
-    def poll_once(
-        self, now: float, mutate: Optional[Callable[[HostRecord], None]] = None, mono: Optional[float] = None
-    ):
+    def poll_once(self, now: float, mutate: Optional[Callable[[Holder], None]] = None, mono: Optional[float] = None):
         """
         One scheduler poll: apply any restore trigger, renew the lane lease,
         mutate every host that is due, then withdraw any host whose address
@@ -249,12 +242,12 @@ class MutationScheduler:
         if not self.withdraw_unsafe or getattr(self.vip_pool, "lanes", None) is None:
             return
         for host in self.hosts:
-            if host.current_vip and now + self.poll_gap_s >= self.vip_pool.safe_until(host):
-                self.vip_pool.withdraw_host(host, now)
+            if host.item and now + self.poll_gap_s >= self.vip_pool.safe_until(host):
+                self.vip_pool.withdraw(host, now)
                 if self.health is not None:
-                    self.health.host_withdrawn(host.host_id, now, "address cannot be shown safe from other replicas")
+                    self.health.host_withdrawn(host.id, now, "address cannot be shown safe from other replicas")
                 else:
-                    logger.critical(f"Host {host.name} withdrawn: address cannot be shown safe")
+                    logger.critical(f"Holder {host.id} withdrawn: item cannot be shown safe")
 
     def _loop(self):
         # In a real system, we might use a priority queue or individual timers.
@@ -268,7 +261,7 @@ class MutationScheduler:
                 # keeps a DEAD outage visible within a wake (E8): without it,
                 # DEAD would be called only at mutations, up to I + R apart.
                 # Wakes that mutate nothing are not observable.
-                cap = time.time() + self.vip_pool.entropy_provider.get_jitter(
+                cap = time.time() + self.vip_pool.provider.get_jitter(
                     WAKE_CAP_S / 2, jitter_fraction=1.0, **self._context("poll")
                 )
                 due = self.next_due()
@@ -277,24 +270,24 @@ class MutationScheduler:
             # Use Jittered Sleep from Entropy Provider (Fixes S3). Base=1.0s,
             # Jitter=50% (0.0s to 0.5s additional delay). A DEAD provider falls
             # over to the OS CSPRNG if DEAD is unreachable, and records it.
-            sleep_time = self.vip_pool.entropy_provider.get_jitter(1.0, jitter_fraction=0.5, **self._context("poll"))
+            sleep_time = self.vip_pool.provider.get_jitter(1.0, jitter_fraction=0.5, **self._context("poll"))
             time.sleep(sleep_time)
 
-    def mutate_host(self, host: HostRecord):
+    def mutate_host(self, host: Holder):
         self.mutate_host_at(host, None)
 
-    def mutate_host_at(self, host: HostRecord, now: Optional[float] = None):
+    def mutate_host_at(self, host: Holder, now: Optional[float] = None):
         stamp = time.time() if now is None else now
         try:
-            old_vip = host.current_vip
-            new_vip = self.vip_pool.choose_new_vip(host, now)
-            logger.info(f"Mutated host {host.name}: {old_vip} -> {new_vip}")
+            old_vip = host.item
+            new_vip = self.vip_pool.draw(host, now)
+            logger.info(f"Holder {host.id}: {old_vip} -> {new_vip}")
         except Exception as e:
-            logger.error(f"Failed to mutate host {host.name}: {e}")
+            logger.error(f"Draw failed for holder {host.id}: {e}")
             if self.health is not None:
                 self.health.failure("allocation", e, stamp)
             return
-        self.host_jitter.pop(host.host_id, None)  # fresh J for the next deadline
+        self.host_jitter.pop(host.id, None)  # fresh J for the next deadline
         if self.health is not None:
             self.health.success("allocation", stamp)
-            self.health.host_restored(host.host_id, stamp)
+            self.health.host_restored(host.id, stamp)

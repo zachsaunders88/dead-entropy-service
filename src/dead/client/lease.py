@@ -89,7 +89,7 @@ class LaneLease:
             raise ValueError("LaneLease needs a pool configured with configure_lanes(leased=True)")
         self.transport = transport
         self.pool = pool
-        self.scope = pool.coordination_scope
+        self.scope = pool.scope
         self.lanes = pool.lane_count
         self.renew_fraction = renew_fraction
         self.poll_gap_s = poll_gap_s
@@ -121,10 +121,10 @@ class LaneLease:
 
     def _withdraw_all(self, hosts, now, reason):
         for host in hosts:
-            if host.current_vip:
-                self.pool.withdraw_host(host, now)
+            if host.item:
+                self.pool.withdraw(host, now)
                 if self.health is not None:
-                    self.health.host_withdrawn(host.host_id, now, reason)
+                    self.health.host_withdrawn(host.id, now, reason)
 
     def _drop(self, hosts, now, reason):
         self._withdraw_all(hosts, now, reason)
