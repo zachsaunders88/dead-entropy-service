@@ -112,7 +112,8 @@ class DriftingLanePartition:
         lo, hi = missing[0], missing[-1]
         if hi - lo + 1 > MAX_KEY_SPAN:
             raise ValueError(f"Key span {lo}..{hi} exceeds {MAX_KEY_SPAN} epochs")
-        for e, key in zip(range(lo, hi + 1), self.keys_for(lo, hi)):
+        # strict: a short key batch fails here, not as a KeyError epochs later
+        for e, key in zip(range(lo, hi + 1), self.keys_for(lo, hi), strict=True):
             self._keys[e] = key
         # Keys older than any window still in use are never needed again.
         floor = end - self.window_epochs - MAX_KEY_SPAN

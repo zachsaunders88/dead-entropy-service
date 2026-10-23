@@ -142,7 +142,7 @@ def clone_restore(n, seed, leased, placement, signal):
     b = sim.replicas["r3c"].mutation_times[0]
     simultaneous = bool(a and b and abs(a[0] - b[0]) < MS)
     divergence = float("nan")
-    for x, y in zip(a, b):
+    for x, y in zip(a, b, strict=False):  # runs differ in length, compare the overlap
         if abs(x - y) >= MS:
             divergence = min(x, y) - t0
             break

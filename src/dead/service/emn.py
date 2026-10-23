@@ -111,7 +111,7 @@ class EntropyMixingNetwork:
             state_bytes = self.get_state_bytes()
             if self.paper_mode_xor:
                 # Simple XOR logic doesn't support context cleanly, keeping it simple
-                O = bytes(a ^ b for a, b in zip(state_bytes, R))
+                O = bytes(a ^ b for a, b in zip(state_bytes, R, strict=True))
             else:
                 O = self._whiten(state_bytes, ikm)
 

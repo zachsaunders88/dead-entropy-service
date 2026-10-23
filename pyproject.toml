@@ -32,8 +32,8 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B"]
-# O and l follow the paper's notation. zip strict would change behaviour, look at it in phase 3
-ignore = ["E741", "B905"]
+# O and l follow the paper's notation
+ignore = ["E741"]
 
 [tool.ruff.lint.per-file-ignores]
 "examples/ofrhm/config.py" = ["E501"]

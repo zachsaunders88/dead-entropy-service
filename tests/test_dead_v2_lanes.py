@@ -247,6 +247,19 @@ def test_lane_derivation_golden_vector():
     assert [lane_of[a] for a in GOLDEN_POOL] == [0, 2, 1, 1, 0, 1, 1, 0, 1, 0, 2, 0, 2, 2]
 
 
+def test_short_key_batch_fails_at_once():
+    sched = HMACKeySchedule(SECRET)
+    part = DriftingLanePartition(
+        [f"10.0.9.{i}" for i in range(1, 21)],
+        fleet_size=3,
+        swaps_per_epoch=2.5,
+        window_epochs=8,
+        keys_for=lambda a, b: [sched.key(SCOPE, e) for e in range(a, b)],  # one short
+    )
+    with pytest.raises(ValueError):
+        part.lane(0, 100)
+
+
 def test_keyed_stream_is_unbiased():
     stream = KeyedStream("unbiased", b"test|")
     draws = Counter(stream.randbelow(9) for _ in range(90_000))
@@ -484,5 +497,5 @@ def test_live_daemon_serves_aligned_keys_and_coordinates_replicas(live_dead):
         pools.append(pool)
     hosts = [_host(r) for r in range(4)]
     for _ in range(3):
-        picks = [pool.choose_new_vip(h, time.time()) for pool, h in zip(pools, hosts)]
+        picks = [pool.choose_new_vip(h, time.time()) for pool, h in zip(pools, hosts, strict=True)]
         assert len(set(picks)) == len(picks)
