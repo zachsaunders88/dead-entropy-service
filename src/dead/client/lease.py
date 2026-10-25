@@ -43,11 +43,20 @@ logger = logging.getLogger(__name__)
 class LaneMember(Protocol):
     """What LaneLease needs from a pool; CoordinatedPool has all of it."""
 
-    scope: Optional[str]
-    lanes: object
-    lane_count: int
-    lane_index: Optional[int]
-    instance_tag: str
+    # read-only here, so any pool whose lanes/index are narrower types still matches
+    @property
+    def scope(self) -> Optional[str]: ...
+
+    @property
+    def lanes(self) -> object: ...
+
+    @property
+    def lane_count(self) -> int: ...
+
+    @property
+    def lane_index(self) -> Optional[int]: ...
+
+    instance_tag: str  # LaneLease sets it
 
     def coordination_fingerprint(self, now: float) -> str: ...
 
