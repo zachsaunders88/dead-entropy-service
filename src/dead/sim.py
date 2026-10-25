@@ -196,6 +196,10 @@ class SimMember:
         self.alive = True
         self.first_allocation: Optional[float] = None
         self.started_at = sim.now
+        # [start, end] of each DEAD outage, and how long after each start its
+        # health first showed it (None until it does)
+        self.outages: List[List[Optional[float]]] = []
+        self.signals: List[Optional[float]] = []
 
     def _make_scheduler(self):
         cfg = self.sim.config
@@ -240,8 +244,33 @@ class SimMember:
         self.scheduler.poll_once(now, fire=lambda h: self._fire(h, now), mono=now + self.mono_offset)
 
     def set_reachable(self, reachable: bool):
+        if not reachable and self.provider.reachable:
+            self.outages.append([self.sim.now, None])
+            self.signals.append(None)
+        elif reachable and self.outages and self.outages[-1][1] is None:
+            self.outages[-1][1] = self.sim.now
         self.provider.reachable = reachable
         self.transport.reachable = reachable
+
+    def _observe(self, now: float):
+        # what a monitor polling this member's /health would see; draws nothing
+        if self.signals and self.signals[-1] is None and self.health.status != "healthy":
+            start = self.outages[-1][0]
+            assert start is not None
+            self.signals[-1] = now - start
+
+    def report(self) -> dict:
+        return dict(
+            alive=self.alive,
+            lane=self.pool.lane_index,
+            withdrawals=self.health.withdrawals,
+            lease_losses=self.lease.losses if self.lease is not None else 0,
+            join_latency=None if self.first_allocation is None else self.first_allocation - self.started_at,
+            outages=[list(o) for o in self.outages],
+            signal_latency=list(self.signals),
+            restores=[reason for _, reason in self.scheduler.restores],
+            status=self.health.status,
+        )
 
     def clone(self, name: str, seed: int) -> "SimMember":
         twin = copy.copy(self)
@@ -266,6 +295,7 @@ class SimMember:
             twin.lease = copy.copy(self.lease)
             twin.lease.transport, twin.lease.pool, twin.lease.health = twin.transport, twin.pool, twin.health
         twin.draw_times = [[] for _ in twin.holders]
+        twin.started_at, twin.outages, twin.signals = self.sim.now, [], []
         twin._make_scheduler()
         # The clone resumes the snapshot's scheduler state.
         twin.scheduler._last_clocks = self.scheduler._last_clocks
@@ -325,6 +355,7 @@ class FleetSim:
         self.crashed: Dict[str, float] = {}
         self._queue: List = []
         self._seq = 0
+        self.totals = dict(collided=0.0, unserved=0.0, live_holder_time=0.0)
 
     # -- membership --------------------------------------------------------
 
@@ -407,5 +438,27 @@ class FleetSim:
             member = self.members[name]
             if member.alive:
                 member.poll(t)
+                member._observe(t)
                 self._schedule_poll(name, t + member.next_poll_gap())
-        return dict(collided=collided, unserved=unserved, live_holder_time=live_holder_time)
+        out = dict(collided=collided, unserved=unserved, live_holder_time=live_holder_time)
+        for k, v in out.items():
+            self.totals[k] += v
+        return out
+
+    def report(self) -> dict:
+        """
+        Everything run so far: the fraction of time any item was held twice,
+        the fraction of live holder-time without an item, and per member its
+        withdrawals, lease losses, join latency, outages with the delay until
+        its health showed each one, restores and current status. Times in
+        intervals; JSON-serialisable.
+        """
+        live = self.totals["live_holder_time"]
+        return dict(
+            span=self.now,
+            items=len(self.items),
+            lanes=self.lanes,
+            collided_fraction=self.totals["collided"] / self.now if self.now else 0.0,
+            unserved_fraction=self.totals["unserved"] / live if live else 0.0,
+            members={name: m.report() for name, m in self.members.items()},
+        )
