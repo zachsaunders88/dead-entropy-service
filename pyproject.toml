@@ -7,6 +7,8 @@ name = "dead-entropy-service"
 version = "0.1.0.dev0"
 description = "Coordinated, unpredictable randomness for replicated systems (DEAD v2.0)"
 requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 dependencies = ["cryptography"]
 
 [project.optional-dependencies]

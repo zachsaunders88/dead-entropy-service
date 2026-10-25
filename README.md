@@ -11,7 +11,7 @@ DEAD lets the replicas of a service make random choices from a shared pool witho
 
 The problem DEAD addresses is architectural, not cryptographic. Replicas that each draw from a strong generator still collide when they share a pool, still fire on a schedule an observer can learn, and still fall back to a weak generator without anyone noticing. The ESORICS paper shows these failures in OpenFlow Random Host Mutation (OF-RHM) with a cryptographically secure generator on every replica (see [Background](#background)). DEAD partitions the pool into drifting lanes derived from shared epoch keys, so each member draws only inside its own lane and takes its timing from DEAD. A member that can no longer show an item to be safe withdraws the holder from it.
 
-> **Status.** Pre-release (`0.1.0.dev0`). This repository is DEAD v2.0, the version prepared for the journal extension of the ESORICS 2026 paper (see [Background](#background)). The API may still change, and no licence has been chosen yet.
+> **Status.** Pre-release (`0.1.0.dev0`). This repository is DEAD v2.0, the version prepared for the journal extension of the ESORICS 2026 paper (see [Background](#background)). The API may still change.
 
 ## What it guarantees, and under which assumptions
 
@@ -122,3 +122,7 @@ DEAD originates in a Master's thesis at the University of Auckland, which identi
 Z. Saunders, A. Mahanti, Y. Y. Liu, and P. Thulasiraman. "Strong Entropy, Weak Guarantees: Governance Failures in Distributed Moving Target Defence." In *Computer Security – ESORICS 2026*, LNCS vol. 16970, pp. 670–689. Springer, 2026. [doi:10.1007/978-3-032-38702-8_33](https://doi.org/10.1007/978-3-032-38702-8_33)
 
 Results reported in the paper are reproduced from the research code, not from this repository.
+
+## Licence
+
+Apache License 2.0; see [LICENSE](LICENSE).
