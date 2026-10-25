@@ -12,9 +12,7 @@ from examples.ofrhm.pool import VIPPool
 logger = logging.getLogger("controller_wiring")
 
 
-# Default per-host firing jitter as a fraction of the interval. E10b: at
-# R = I/4 the S3 hit rate at +-100 ms is 2.7% (I = 30 s) against 16% on the
-# shared poll, with no measurable S2 cost above the capacity bound.
+# Default per-host firing jitter as a fraction of the interval.
 DEFAULT_JITTER_FRACTION = 0.25
 
 

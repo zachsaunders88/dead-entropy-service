@@ -64,7 +64,7 @@ class JitteredScheduler:
         # fires at the first poll after last + I. All holders of a member then
         # share one poll process, and since each deadline restarts from the
         # poll it fired at, holders that once fire together stay together: the
-        # schedules collapse into a few clusters within an hour (E10), and
+        # schedules collapse into a few clusters, and
         # watching one holder shows when the others move. With jitter_s = R,
         # each holder fires at its own last + I + J, J ~ U[0, R] drawn from
         # DEAD per draw, and _loop sleeps until the next such time (at most
@@ -257,7 +257,7 @@ class JitteredScheduler:
             if self.jitter_s:
                 # Per-holder firing: wake when the next holder is due, and in
                 # any case after U[0.5, 1.0] s drawn from DEAD. That draw is
-                # what keeps a DEAD outage visible within a wake (E8): without
+                # what keeps a DEAD outage visible within a wake: without
                 # it, DEAD would be called only at draws, up to I + R apart.
                 # Wakes that fire nothing are not observable.
                 cap = time.time() + self.pool.provider.get_jitter(

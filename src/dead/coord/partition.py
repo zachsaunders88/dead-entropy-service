@@ -4,8 +4,7 @@ Drifting-lane partition for DEAD v2.0 coordinated allocation (S2).
 v1.1 shuffled each replica's *filtered* candidate list with the epoch key and
 took the slot at replica_id. The filtering uses replica-local state
 (items in use, reuse history), so replicas with different histories shuffle
-different lists and the guarantee fails (S2 local-state investigation,
-documentation/results/S2_local_state_divergence_results.md).
+different lists and the guarantee fails.
 
 v2.0 partitions the *shared* pool into one lane per replica, using only shared
 inputs (the pool, the fleet size and the epoch keys), so every replica computes

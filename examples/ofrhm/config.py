@@ -45,7 +45,7 @@ class VIPConfig(BaseModel):
     startup_timeout_s: float = Field(10.0, description="How long startup waits for DEAD before refusing to start")
     mutation_jitter_s: Optional[float] = Field(
         None,
-        description="Per-host firing jitter R: each host fires at last + I + U[0, R] (S3; see MutationScheduler). Default 0.25 x mutation_interval (E10b); 0 keeps the legacy shared poll",
+        description="Per-host firing jitter R: each host fires at last + I + U[0, R] (S3; see JitteredScheduler). Default 0.25 x mutation_interval; 0 keeps the legacy shared poll",
     )
     expected_secret_id: Optional[str] = Field(
         None,
