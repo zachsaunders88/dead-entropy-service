@@ -54,3 +54,5 @@ jobs:
           done
           docker logs dead
           exit 1
+      - name: compose fault demo
+        run: docker compose -f demo/compose.yaml up --build --abort-on-container-exit --exit-code-from observer

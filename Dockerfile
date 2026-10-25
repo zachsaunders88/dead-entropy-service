@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# wheels for the package and its dependencies
+# wheels for the package and its dependencies, for both images
 FROM python:3.13-slim AS builder
 WORKDIR /src
 COPY pyproject.toml LICENSE ./
@@ -10,6 +10,15 @@ RUN pip wheel --no-cache-dir --wheel-dir /wheels ".[service,client]"
 FROM python:3.13-slim AS base
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PATH=/opt/dead/bin:$PATH
 RUN useradd --system --uid 10001 --no-create-home dead && python -m venv /opt/dead
+
+# DEAD plus the HTTP client, the spot-check example and the demo observer (demo/compose.yaml)
+FROM base AS demo
+RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
+    pip install --no-cache-dir --no-index --find-links /wheels "dead-entropy-service[service,client]"
+WORKDIR /app
+COPY examples ./examples
+COPY demo/observe.py ./demo/
+USER 10001
 
 # the service, the default target
 FROM base AS runtime

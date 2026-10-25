@@ -1,0 +1,75 @@
+# DEAD and three spot-check members, with faults on one timeline (seconds from start):
+#   15  m2 forks: two copies with one lease token, as two VMs restored from one snapshot
+#   20  rogue starts, taking keys from dead-rogue, which has another secret
+#   ~45 DEAD's reseeder dies (DEAD_TEST_KILL_RESEEDER_AFTER)
+# The observer prints every health change and exits 0 once each fault has shown.
+#
+#   docker compose -f demo/compose.yaml up --build --abort-on-container-exit --exit-code-from observer
+#
+# Secrets and tokens here are public, for the demo only.
+
+x-dead: &dead
+  build: {context: .., target: runtime}
+  image: dead-entropy-service:demo-dead
+  configs: [{source: tokens, target: /demo/tokens}]
+  healthcheck: {interval: 2s, start_period: 2s}
+
+x-env: &env
+  DEAD_TOKEN: demo-spot-checks-token
+  ARGS: >-
+    --dead http://dead:8000 --lease --lanes 4 --sites 40 --teams 2
+    --interval 4 --epoch-length 4 --health-port 9000
+
+x-member: &member
+  build: {context: .., target: demo}
+  image: dead-entropy-service:demo
+  init: true
+  depends_on: {dead: {condition: service_healthy}}
+  environment: *env
+  entrypoint: [sh, -c, 'sleep $${DELAY:-0} && exec python -m examples.spot_checks $$ARGS "$$@"', --]
+
+services:
+  dead:
+    <<: *dead
+    environment:
+      DEAD_EPOCH_SECRET: 9c05fb6a4f347dd9f31880249a387f028f51a0d345313e750e4aed84db94ae6c
+      DEAD_EPOCH_LENGTH_S: "4"
+      DEAD_LEASE_TTL_S: "6"
+      DEAD_LEASE_STALE_S: "2"
+      DEAD_TOKENS_FILE: /demo/tokens
+      DEAD_TEST_KILL_RESEEDER_AFTER: "400"
+
+  dead-rogue:
+    <<: *dead
+    environment:
+      DEAD_EPOCH_SECRET: 3b414e3d4cb70cfa74ba97b052c8cd4f4054cca62780b6c62d5ab23f639a0e4a
+      DEAD_EPOCH_LENGTH_S: "4"
+      DEAD_TOKENS_FILE: /demo/tokens
+
+  m0:
+    <<: *member
+    command: [--name, m0]
+  m1:
+    <<: *member
+    command: [--name, m1]
+  m2:
+    <<: *member
+    command: [--name, m2, --fork-after, "15", --fork-health-port, "9001"]
+
+  rogue:
+    <<: *member
+    depends_on: {dead: {condition: service_healthy}, dead-rogue: {condition: service_healthy}}
+    environment: {<<: *env, DELAY: "20"}
+    command: [--name, rogue, --keys, "http://dead-rogue:8000"]
+
+  observer:
+    <<: *member
+    environment: {DEAD_TOKEN: demo-ops-token}
+    entrypoint: [python, demo/observe.py]
+
+configs:
+  tokens:
+    content: |
+      # hashes of the two tokens above
+      spot-checks a1fb5d8bdbe236682fe8a506d50bfd4273e56ebcf69e307d6789f6ce9b08bda1
+      * 4db91eab0281403a94ae3ed61e1e1baf7528d2dc264eb786f64c43d7697d3177
