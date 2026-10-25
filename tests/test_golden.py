@@ -20,6 +20,8 @@ from examples.ofrhm.pool import HostRecord, VIPPool
 GOLDEN = Path(__file__).parent / "golden" / "v2_behaviour.json"
 SECRET = bytes(range(32))
 SCOPE = "golden"
+# the pool the v2 sim used, n=24
+SIM_ITEMS = [f"10.0.4.{i}" for i in range(6, 30)]
 
 
 class _Provider(EntropyProvider):
@@ -125,7 +127,7 @@ def _sim():
         ("sidecar", "hook"),
         ("external", "clock_jump"),
     ]:
-        sim = FleetSim(n=24, lanes=4, m=2, seed=7, dead_placement=placement, restore_signal=signal)
+        sim = FleetSim(SIM_ITEMS, lanes=4, holders=2, seed=7, dead_placement=placement, restore_signal=signal)
         for r in ("a", "b", "c"):
             sim.join(r)
         acc = sim.run(
@@ -140,8 +142,8 @@ def _sim():
         out[f"{placement}/{signal}"] = dict(
             acc=acc,
             replicas={
-                n: dict(times=r.mutation_times, vips=[h.item for h in r.hosts], health=r.health.snapshot())
-                for n, r in sorted(sim.replicas.items())
+                n: dict(times=r.draw_times, vips=[h.item for h in r.holders], health=r.health.snapshot())
+                for n, r in sorted(sim.members.items())
             },
             lease_table=sim.table.snapshot("fleet-sim", sim.now),
         )

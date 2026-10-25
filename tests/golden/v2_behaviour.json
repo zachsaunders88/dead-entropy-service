@@ -306,7 +306,7 @@
   "external/clock_jump": {
    "acc": {
     "collided": 0.034935251644065524,
-    "live_host_time": 37.000000000000014,
+    "live_holder_time": 37.000000000000014,
     "unserved": 2.839737215903689
    },
    "lease_table": {
@@ -480,7 +480,7 @@
   "external/none": {
    "acc": {
     "collided": 0.03116985288656604,
-    "live_host_time": 36.99999999999986,
+    "live_holder_time": 36.99999999999986,
     "unserved": 2.839737215903689
    },
    "lease_table": {
@@ -653,7 +653,7 @@
   "sidecar/hook": {
    "acc": {
     "collided": 0.03127129535494788,
-    "live_host_time": 36.99999999999999,
+    "live_holder_time": 36.99999999999999,
     "unserved": 2.8406233798806575
    },
    "lease_table": {
@@ -825,7 +825,7 @@
   "sidecar/lease": {
    "acc": {
     "collided": 0.01336379919190378,
-    "live_host_time": 36.99999999999995,
+    "live_holder_time": 36.99999999999995,
     "unserved": 2.7807151524028413
    },
    "lease_table": {

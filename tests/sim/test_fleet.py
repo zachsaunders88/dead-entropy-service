@@ -13,21 +13,26 @@ from dead.service.leases import LaneLeaseTable
 from dead.sim import FleetSim
 
 
+def _addresses(n):
+    # the pool the v2 sim used, so these seeds still mean what they did
+    return [f"10.0.4.{i}" for i in range(6, 6 + n)]
+
+
 @pytest.mark.parametrize("seed", [1, 2, 3])
 def test_outage_with_withdrawal_never_collides(seed):
-    sim = FleetSim(n=30, lanes=5, m=2, T=2, seed=seed)
+    sim = FleetSim(_addresses(30), lanes=5, holders=2, reuse_window=2, seed=seed)
     replicas = [sim.join(f"r{i}", lane_index=i) for i in range(5)]
     cut = replicas[0]
     sim.run(20)
     out = sim.run(80, events=[(40, lambda: cut.set_reachable(False)), (60, lambda: cut.set_reachable(True))])
     assert out["collided"] == 0.0
     assert cut.health.withdrawals >= 1
-    assert all(h.item for r in replicas for h in r.hosts)
+    assert all(h.item for r in replicas for h in r.holders)
 
 
 def test_outage_without_withdrawal_collides():
     """Characterisation: the withdrawal is what prevents the collisions above."""
-    sim = FleetSim(n=30, lanes=5, m=2, T=2, seed=1, withdraw=False)
+    sim = FleetSim(_addresses(30), lanes=5, holders=2, reuse_window=2, seed=1, withdraw=False)
     replicas = [sim.join(f"r{i}", lane_index=i) for i in range(5)]
     sim.run(20)
     out = sim.run(
@@ -37,7 +42,7 @@ def test_outage_without_withdrawal_collides():
 
 
 def test_fleet_survives_join_leave_crash_and_clone():
-    sim = FleetSim(n=64, lanes=8, m=1, T=2, seed=3)
+    sim = FleetSim(_addresses(64), lanes=8, holders=1, reuse_window=2, seed=3)
     for i in range(4):
         sim.join(f"r{i}")
     sim.run(20)
@@ -54,7 +59,7 @@ def test_fleet_survives_join_leave_crash_and_clone():
     sim.run(65.0, events=[(60.0, lambda: sim.clone("r3", "r3c"))])  # detection window
     out = sim.run(120)
     assert out["collided"] == 0.0
-    assert sim.replicas["r3"].lease.losses == 1 and sim.replicas["r3c"].lease.losses == 1
+    assert sim.members["r3"].lease.losses == 1 and sim.members["r3c"].lease.losses == 1
 
 
 def _sidecar_fleet(send_fingerprint):
@@ -98,7 +103,7 @@ MS = 1 / 30_000  # 1 ms in interval units
 
 
 def _clone_restore(n, seed, leased, placement, signal):
-    sim = FleetSim(n=n, lanes=8 if leased else 5, seed=seed, dead_placement=placement, restore_signal=signal)
+    sim = FleetSim(_addresses(n), lanes=8 if leased else 5, seed=seed, dead_placement=placement, restore_signal=signal)
     for i in range(5):
         sim.join(f"r{i}", lane_index=None if leased else i)
     sim.run(99.99)
@@ -109,14 +114,14 @@ def _clone_restore(n, seed, leased, placement, signal):
         part = sim.run(sim.now + 0.05)
         for k in window:
             window[k] += part[k]
-        if leased and sim.replicas["r3"].lease.losses and sim.replicas["r3c"].lease.losses:
+        if leased and sim.members["r3"].lease.losses and sim.members["r3c"].lease.losses:
             detected = sim.now - t0
             break
     span_before = sim.now - t0
     t_end = sim.now
     after = sim.run(HORIZON)
-    a = [t for t in sim.replicas["r3"].mutation_times[0] if t >= t0]
-    b = sim.replicas["r3c"].mutation_times[0]
+    a = [t for t in sim.members["r3"].draw_times[0] if t >= t0]
+    b = sim.members["r3c"].draw_times[0]
     simultaneous = bool(a and b and abs(a[0] - b[0]) < MS)
     divergence = float("nan")
     for x, y in zip(a, b, strict=False):  # runs differ in length, compare the overlap

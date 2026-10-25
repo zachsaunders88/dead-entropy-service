@@ -1,26 +1,27 @@
 """
-Event-driven fleet simulator for DEAD v2.0 membership and fail-loud behaviour.
+Event-driven fleet simulator: run a DEAD configuration on simulated time
+before deploying it.
 
-Every replica runs the controller's own code on a simulated clock:
-JitteredScheduler.poll_once (lease renewal, due mutations, withdrawal),
-CoordinatedPool lane allocation, and LaneLease over a LocalDead
-to a shared LaneLeaseTable. Only time, DEAD reachability and the epoch-key
-source are simulated.
+Every member runs the library's own code on a simulated clock:
+JitteredScheduler.poll_once (lease renewal, due draws, withdrawal),
+CoordinatedPool lane allocation, and LaneLease over a LocalDead to a shared
+LaneLeaseTable. Only time, DEAD reachability and the epoch-key source are
+simulated.
 
-Time is in mutation intervals (I = 1, standing for the controller's 30 s).
-By default the scheduler runs as deployed: each host fires at its own
-last + I + U[0, R] with R = I/4 (mutation_jitter), and a replica wakes at its
-next due host or after U[0.5, 1.0] s (scaled), as the controller does. mutation_jitter=0 gives the
-legacy shared poll every U[1.0, 1.5] s. The quarantine covers I + R plus one
-poll and twice the skew.
+Time is in draw intervals (I = 1, standing for SimConfig.interval_s seconds).
+By default the scheduler runs as deployed: each holder fires at its own
+last + I + U[0, R] with R = config.jitter, and a member wakes at its next due
+holder or after U[0.5, 1.0] s (scaled), as JitteredScheduler does. jitter=0
+gives the legacy shared poll every U[1.0, 1.5] s. The quarantine covers I + R
+plus one poll and twice the skew.
 
 Membership events: join, leave (clean release), crash (stop polling; the
-crashed replica's hosts keep answering on their addresses for crash_hold),
-clone (a snapshot copy that shares pool, hosts, lease token and counter), and
-outage (one replica cannot reach DEAD for epoch keys or leases).
+crashed member's holders keep using their items for crash_hold), clone (a
+snapshot copy that shares pool, holders, lease token and counter), and outage
+(one member cannot reach DEAD for epoch keys or leases).
 
 What separates a clone's draws from its original's depends on where DEAD runs
-(dead_placement). Clones manage the same hosts, so the holder id context does
+(dead_placement). Clones have the same holders, so the holder id context does
 not separate them.
   external  One DEAD outside the cloned unit. Every request advances its
             single EMN, so the copies never receive the same output: the
@@ -34,7 +35,7 @@ not separate them.
             ratchets one EMN and not the other.
 
 A clone resumes the original's sleeping scheduler, so its first poll falls at
-the original's next poll time, and poll gaps are drawn from each replica's
+the original's next poll time, and poll gaps are drawn from each member's
 own provider (with its instance tag), as JitteredScheduler._loop draws them.
 restore_signal picks which S4c restore trigger reaches the clone:
   none        no trigger
@@ -43,8 +44,8 @@ restore_signal picks which S4c restore trigger reaches the clone:
   hook        a platform restore hook (SIGUSR1 / POST /restore)
   lease       only lease fork detection (on_fork), on both copies
 
-Collisions are measured as the fraction of time any address is held by two
-live hosts.
+Collisions are measured as the fraction of time any item is held by two
+live holders.
 """
 
 import copy
@@ -52,30 +53,73 @@ import hashlib
 import heapq
 import random
 from collections import Counter
-from typing import Dict, List, Optional
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Sequence, Union
 
 from dead.client.health import Health
 from dead.client.lease import LaneLease
 from dead.client.providers import EntropyProvider
 from dead.client.transport import LocalDead
-from dead.coord.params import CoordinationParams
+from dead.coord.params import MAX_POLL_GAP_S, WAKE_CAP_S, CoordinationParams
 from dead.coord.pool import CoordinatedPool, Holder
-from dead.coord.scheduler import WAKE_CAP_S, JitteredScheduler
+from dead.coord.scheduler import JitteredScheduler
 from dead.service.epochs import HMACKeySchedule
 from dead.service.leases import LaneLeaseTable
 
 SCOPE = "fleet-sim"
-SECONDS = 1 / 30  # one controller second in interval units
-POLL_MIN, POLL_MAX = 1.0 * SECONDS, 1.5 * SECONDS
-POLL_GAP = 2.5 * SECONDS  # MAX_POLL_GAP_S, scaled
-SKEW = 0.5 * SECONDS
-QUARANTINE = 1.0 + POLL_GAP + 2 * SKEW  # shared poll (mutation_jitter=0)
-MUTATION_JITTER = 0.25  # R = I/4, the controller default
-WAKE_CAP = WAKE_CAP_S * SECONDS
-LEASE_TTL = 3.0  # 90 s
-LEASE_STALE = 10 * SECONDS  # 10 s
-RESTORE_JUMP = 2 * SECONDS  # JitteredScheduler restore_jump_s
-RESTORE_PAUSE = 2.0  # wall-clock jump seen by a restored clone
+
+
+@dataclass(frozen=True)
+class SimConfig:
+    """
+    The deployment being simulated. Fields ending in _s are real seconds and
+    are scaled by interval_s; the rest are in draw intervals.
+    """
+
+    interval_s: float = 30.0
+    jitter: float = 0.25  # R, the per-holder firing jitter
+    poll_min_s: float = 1.0  # shared poll every U[poll_min_s, poll_max_s]
+    poll_max_s: float = 1.5
+    poll_gap_s: float = MAX_POLL_GAP_S
+    wake_cap_s: float = WAKE_CAP_S
+    max_skew_s: float = 0.5
+    lease_ttl: float = 3.0
+    lease_stale_s: float = 10.0
+    restore_jump_s: float = 2.0
+    restore_pause: float = 2.0  # wall-clock jump a restored clone sees
+
+    @property
+    def second(self) -> float:
+        return 1 / self.interval_s
+
+    @property
+    def poll_min(self) -> float:
+        return self.poll_min_s * self.second
+
+    @property
+    def poll_max(self) -> float:
+        return self.poll_max_s * self.second
+
+    @property
+    def poll_gap(self) -> float:
+        return self.poll_gap_s * self.second
+
+    @property
+    def wake_cap(self) -> float:
+        return self.wake_cap_s * self.second
+
+    @property
+    def lease_stale(self) -> float:
+        return self.lease_stale_s * self.second
+
+    @property
+    def restore_jump(self) -> float:
+        return self.restore_jump_s * self.second
+
+    @property
+    def quarantine(self) -> float:
+        # interval, one poll and twice the skew, then the jitter
+        return (1.0 + self.poll_gap + 2 * (self.max_skew_s * self.second)) + self.jitter
 
 
 class SimProvider(EntropyProvider):
@@ -109,10 +153,10 @@ class SimProvider(EntropyProvider):
     def choice(self, seq, **kwargs):
         if not self.tagged:
             return self.rng.choice(seq)
-        # Real clones share host ids; the sim suffixes the clone's with "c"
+        # Real clones share holder ids; the sim suffixes the clone's with "c"
         # for bookkeeping, so strip it to keep the contexts equal.
-        host, sep, tag = (kwargs.get("context") or "").partition("|")
-        return seq[int(self._u(host.rstrip("c") + sep + tag) * len(seq))]
+        holder, sep, tag = (kwargs.get("context") or "").partition("|")
+        return seq[int(self._u(holder.rstrip("c") + sep + tag) * len(seq))]
 
     def get_jitter(self, base_seconds, jitter_fraction=0.5, allow_fallback=True, context=None):
         if context:
@@ -122,13 +166,14 @@ class SimProvider(EntropyProvider):
         return base_seconds + self._u(context) * base_seconds * jitter_fraction
 
 
-class SimReplica:
-    def __init__(self, sim, name: str, seed: int, lane_index: Optional[int]):
+class SimMember:
+    def __init__(self, sim: "FleetSim", name: str, seed: int, lane_index: Optional[int]):
         self.sim, self.name = sim, name
+        cfg = sim.config
         self.provider = SimProvider(sim.schedule, f"{seed}|{name}", tagged=sim.dead_placement == "sidecar")
         self.pool = CoordinatedPool(
-            sim.pool,
-            reuse_window_s=sim.T,
+            sim.items,
+            reuse_window_s=sim.reuse_window,
             provider=self.provider,
             member_id=None if lane_index is None else str(lane_index),
             scope=SCOPE,
@@ -140,63 +185,65 @@ class SimReplica:
         self.health = Health()
         self.transport = LocalDead(sim.table, clock=lambda: sim.now)
         self.lease = (
-            LaneLease(self.transport, self.pool, poll_gap_s=POLL_GAP, health=self.health)
+            LaneLease(self.transport, self.pool, poll_gap_s=cfg.poll_gap, health=self.health)
             if lane_index is None
             else None
         )
-        self.hosts = [Holder(f"{name}h{j}", 1) for j in range(sim.m)]
+        self.holders = [Holder(f"{name}h{j}", 1) for j in range(sim.holders)]
         self.mono_offset = 0.0
-        self.mutation_times: List[List[float]] = [[] for _ in self.hosts]
+        self.draw_times: List[List[float]] = [[] for _ in self.holders]
         self._make_scheduler()
         self.alive = True
         self.first_allocation: Optional[float] = None
         self.started_at = sim.now
 
     def _make_scheduler(self):
+        cfg = self.sim.config
         self.scheduler = JitteredScheduler(
             self.pool,
-            self.hosts,
+            self.holders,
             health=self.health,
             lease=self.lease,
             withdraw_unsafe=self.sim.withdraw,
-            poll_gap_s=POLL_GAP,
-            jitter_s=self.sim.mutation_jitter or None,
-            restore_jump_s=RESTORE_JUMP,
+            poll_gap_s=cfg.poll_gap,
+            jitter_s=cfg.jitter or None,
+            restore_jump_s=cfg.restore_jump,
         )
         if self.lease is not None and self.sim.restore_signal == "lease":
             self.lease.on_fork = lambda now, reason: self.scheduler.request_restore(reason)
 
     def next_poll_gap(self) -> float:
-        if self.sim.mutation_jitter:
-            # As JitteredScheduler._loop: next due host, or U[0.5, 1.0] s from DEAD.
-            cap = self.provider.get_jitter(WAKE_CAP / 2, 1.0, **self.scheduler._context("poll"))
+        cfg = self.sim.config
+        if cfg.jitter:
+            # As JitteredScheduler._loop: next due holder, or U[0.5, 1.0] s from DEAD.
+            cap = self.provider.get_jitter(cfg.wake_cap / 2, 1.0, **self.scheduler._context("poll"))
             due = self.scheduler.next_due()
             now = self.sim.now
             return cap if due is None or due <= now else min(cap, due - now)
-        return self.provider.get_jitter(POLL_MIN, 0.5, **self.scheduler._context("poll"))
+        return self.provider.get_jitter(cfg.poll_min, 0.5, **self.scheduler._context("poll"))
 
-    def _mutate(self, host, now):
-        placed = host.item is not None
-        before = host.item
-        self.scheduler.fire_at(host, now)
-        if host.item is not None and host.item != before:
-            self.mutation_times[self.hosts.index(host)].append(now)
-        if not placed and host.item is not None:
+    def _fire(self, holder, now):
+        placed = holder.item is not None
+        before = holder.item
+        self.scheduler.fire_at(holder, now)
+        if holder.item is not None and holder.item != before:
+            self.draw_times[self.holders.index(holder)].append(now)
+        if not placed and holder.item is not None:
             if self.first_allocation is None:
                 self.first_allocation = now
-            # S4c-style spread: the host's next mutation falls at a random
+            # S4c-style spread: the holder's next draw falls at a random
             # point of its interval, not in step with its siblings.
-            vip, t = host.history[-1]
-            host.history[-1] = (vip, t - self.sim.rng.random())
+            item, t = holder.history[-1]
+            holder.history[-1] = (item, t - self.sim.rng.random())
 
     def poll(self, now):
-        self.scheduler.poll_once(now, fire=lambda h: self._mutate(h, now), mono=now + self.mono_offset)
+        self.scheduler.poll_once(now, fire=lambda h: self._fire(h, now), mono=now + self.mono_offset)
 
     def set_reachable(self, reachable: bool):
         self.provider.reachable = reachable
         self.transport.reachable = reachable
 
-    def clone(self, name: str, seed: int) -> "SimReplica":
+    def clone(self, name: str, seed: int) -> "SimMember":
         twin = copy.copy(self)
         twin.name = name
         twin.pool = copy.deepcopy(self.pool, memo={id(self.provider): None})
@@ -208,9 +255,9 @@ class SimReplica:
         twin.pool.provider = twin.provider
         assert twin.pool.lanes is not None
         twin.pool.lanes.keys_for = twin.pool._fetch_epoch_keys
-        twin.hosts = copy.deepcopy(self.hosts)
-        for host in twin.hosts:
-            host.id += "c"
+        twin.holders = copy.deepcopy(self.holders)
+        for holder in twin.holders:
+            holder.id += "c"
         twin.pool.in_use = {item: hid + "c" for item, hid in twin.pool.in_use.items()}
         twin.pool.released = {hid + "c": list(h) for hid, h in twin.pool.released.items()}
         twin.health = Health()
@@ -218,56 +265,63 @@ class SimReplica:
         if self.lease is not None:
             twin.lease = copy.copy(self.lease)
             twin.lease.transport, twin.lease.pool, twin.lease.health = twin.transport, twin.pool, twin.health
-        twin.mutation_times = [[] for _ in twin.hosts]
+        twin.draw_times = [[] for _ in twin.holders]
         twin._make_scheduler()
         # The clone resumes the snapshot's scheduler state.
         twin.scheduler._last_clocks = self.scheduler._last_clocks
         twin.scheduler.holder_jitter = {hid + "c": j for hid, j in self.scheduler.holder_jitter.items()}
         twin.mono_offset = self.mono_offset
         if self.sim.restore_signal == "clock_jump":
-            twin.mono_offset -= RESTORE_PAUSE
+            twin.mono_offset -= self.sim.config.restore_pause
         elif self.sim.restore_signal == "hook":
             twin.scheduler.request_restore("hook")
         return twin
 
 
 class FleetSim:
+    """
+    items: the pool, or a count for item-000, item-001, ...
+    lanes: lane count; members join with a static lane_index or lease one.
+    holders: holders per member. reuse_window: in intervals.
+    crash_hold: how long a crashed member's holders keep their items
+    (default: the lease staleness bound).
+    """
+
     def __init__(
         self,
-        n: int,
+        items: Union[int, Sequence[str]],
         lanes: int,
-        m: int = 1,
-        T: float = 2,
+        holders: int = 1,
+        reuse_window: float = 2,
         seed: int = 0,
         withdraw: bool = True,
-        crash_hold: float = LEASE_STALE,
+        crash_hold: Optional[float] = None,
         dead_placement: str = "external",
         restore_signal: str = "none",
-        mutation_jitter: float = MUTATION_JITTER,
+        config: Optional[SimConfig] = None,
     ):
-        if not 1 <= n <= 249:
-            raise ValueError("pool size must fit a /24 with five reservations")
         if dead_placement not in ("external", "sidecar"):
             raise ValueError(f"Unknown dead_placement {dead_placement!r}")
-        self.dead_placement = dead_placement
-        self.mutation_jitter = mutation_jitter
-        self.quarantine = QUARANTINE + mutation_jitter
         if restore_signal not in ("none", "clock_jump", "hook", "lease"):
             raise ValueError(f"Unknown restore_signal {restore_signal!r}")
+        config = config or SimConfig()
+        self.config = config
+        self.dead_placement = dead_placement
         self.restore_signal = restore_signal
-        self.pool = [f"10.0.4.{i}" for i in range(6, 6 + n)]
-        self.lanes, self.m, self.T = lanes, m, T
+        self.quarantine = config.quarantine
+        self.items = [f"item-{i:03}" for i in range(items)] if isinstance(items, int) else list(items)
+        self.lanes, self.holders, self.reuse_window = lanes, holders, reuse_window
         self.rng = random.Random(f"fleet|{seed}")
         self.seed = seed
         self.schedule = HMACKeySchedule(random.Random(f"secret|{seed}").randbytes(32))
         tokens = random.Random(f"tokens|{seed}")
         self.table = LaneLeaseTable(
-            ttl_s=LEASE_TTL, stale_s=LEASE_STALE, token_source=lambda: tokens.randbytes(16).hex()
+            ttl_s=config.lease_ttl, stale_s=config.lease_stale, token_source=lambda: tokens.randbytes(16).hex()
         )
         self.withdraw = withdraw
-        self.crash_hold = crash_hold
+        self.crash_hold = config.lease_stale if crash_hold is None else crash_hold
         self.now = 0.0
-        self.replicas: Dict[str, SimReplica] = {}
+        self.members: Dict[str, SimMember] = {}
         self.crashed: Dict[str, float] = {}
         self._queue: List = []
         self._seq = 0
@@ -278,28 +332,28 @@ class FleetSim:
         self._seq += 1
         heapq.heappush(self._queue, (t, self._seq, name))
 
-    def join(self, name: str, lane_index: Optional[int] = None) -> SimReplica:
-        replica = SimReplica(self, name, self.seed, lane_index)
-        self.replicas[name] = replica
-        self._schedule_poll(name, self.now + self.rng.uniform(0, POLL_MAX))
-        return replica
+    def join(self, name: str, lane_index: Optional[int] = None) -> SimMember:
+        member = SimMember(self, name, self.seed, lane_index)
+        self.members[name] = member
+        self._schedule_poll(name, self.now + self.rng.uniform(0, self.config.poll_max))
+        return member
 
     def leave(self, name: str):
-        replica = self.replicas[name]
-        if replica.lease is not None:
-            replica.lease.release(self.now, replica.hosts)
+        member = self.members[name]
+        if member.lease is not None:
+            member.lease.release(self.now, member.holders)
         else:
-            for host in replica.hosts:
-                replica.pool.withdraw(host, self.now)
-        replica.alive = False
+            for holder in member.holders:
+                member.pool.withdraw(holder, self.now)
+        member.alive = False
 
     def crash(self, name: str):
-        self.replicas[name].alive = False
+        self.members[name].alive = False
         self.crashed[name] = self.now
 
-    def clone(self, name: str, twin_name: str) -> SimReplica:
-        twin = self.replicas[name].clone(twin_name, self.seed)
-        self.replicas[twin_name] = twin
+    def clone(self, name: str, twin_name: str) -> SimMember:
+        twin = self.members[name].clone(twin_name, self.seed)
+        self.members[twin_name] = twin
         # Same sleeping scheduler: the clone's next poll is the original's.
         pending = [t for t, _, n in self._queue if n == name]
         self._schedule_poll(twin_name, min(pending) if pending else self.now)
@@ -309,26 +363,26 @@ class FleetSim:
 
     def holdings(self) -> Counter:
         held: Counter = Counter()
-        for name, replica in self.replicas.items():
-            if not replica.alive and not (name in self.crashed and self.now < self.crashed[name] + self.crash_hold):
+        for name, member in self.members.items():
+            if not member.alive and not (name in self.crashed and self.now < self.crashed[name] + self.crash_hold):
                 continue
-            for host in replica.hosts:
-                if host.item:
-                    held[host.item] += 1
+            for holder in member.holders:
+                if holder.item:
+                    held[holder.item] += 1
         return held
 
     def run(self, until: float, events=()):
         """
         Advance to `until`, applying (time, callable) events in order.
-        Returns time accumulators: time with any address held twice, host-time
-        without an address (withdrawn or waiting for a lane), live host-time.
+        Returns time accumulators: time with any item held twice, holder-time
+        without an item (withdrawn or waiting for a lane), live holder-time.
         """
         if until < self.now:
             raise ValueError(f"Cannot run back from {self.now} to {until}")
         events = sorted(events, key=lambda e: e[0])
         if events and events[0][0] < self.now:
             raise ValueError("Event scheduled in the past")
-        collided = unserved = live_host_time = 0.0
+        collided = unserved = live_holder_time = 0.0
         last = self.now
         while True:
             next_event = events[0][0] if events else float("inf")
@@ -339,10 +393,10 @@ class FleetSim:
             if span > 0:
                 if any(c > 1 for c in self.holdings().values()):
                     collided += span
-                for replica in self.replicas.values():
-                    if replica.alive:
-                        live_host_time += span * len(replica.hosts)
-                        unserved += span * sum(1 for h in replica.hosts if h.item is None)
+                for member in self.members.values():
+                    if member.alive:
+                        live_holder_time += span * len(member.holders)
+                        unserved += span * sum(1 for h in member.holders if h.item is None)
             last = self.now = t
             if next_event <= t:
                 events.pop(0)[1]()  # includes events at exactly `until`
@@ -350,8 +404,8 @@ class FleetSim:
             if t >= until:
                 break
             _, _, name = heapq.heappop(self._queue)
-            replica = self.replicas[name]
-            if replica.alive:
-                replica.poll(t)
-                self._schedule_poll(name, t + replica.next_poll_gap())
-        return dict(collided=collided, unserved=unserved, live_host_time=live_host_time)
+            member = self.members[name]
+            if member.alive:
+                member.poll(t)
+                self._schedule_poll(name, t + member.next_poll_gap())
+        return dict(collided=collided, unserved=unserved, live_holder_time=live_holder_time)
