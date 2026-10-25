@@ -201,25 +201,6 @@ class CoordinatedPool:
             return self.provider.choice(hard, context=self._context(holder))
         raise RuntimeError(f"No eligible item in lane {self.lane_index} for holder {holder.id}")
 
-    def _draw_in_lane(self, holder: Holder, now: float) -> str:
-        old = holder.item
-        if old:
-            self._release(holder, now)
-        try:
-            item = self._pick_in_lane(holder, now)
-        except Exception:
-            # Fail loud, but keep the holder on its current item rather than
-            # leaving it with none.
-            if old:
-                self.in_use[old] = holder.id
-                holder.item = old
-                released = self.released.get(holder.id)
-                if released and released[-1] == (old, now):
-                    released.pop()
-            raise
-        self._hold(holder, item, now)
-        return item
-
     def set_lane(self, index: Optional[int], usable_from: float = float("-inf")):
         """
         Assign this member's lane (leased lanes). The caller must have
@@ -296,25 +277,37 @@ class CoordinatedPool:
         """
         Move the holder to a new item: never one in use, and not one it
         released within reuse_window_s (relaxed only under lanes, see
-        _pick_in_lane). Under lanes a failed draw keeps the current item.
+        _pick_in_lane). A failed draw raises and leaves the holder on its
+        current item.
         """
         if now is None:
             now = time.time()
-        if self.lanes is not None:
-            return self._draw_in_lane(holder, now)
-
-        if holder.item:
+        old = holder.item
+        if old:
             self._release(holder, now)
+        try:
+            item = self._pick_in_lane(holder, now) if self.lanes is not None else self._pick_anywhere(holder, now)
+        except Exception:
+            # Fail loud, but keep the holder on its current item rather than
+            # leaving it with none.
+            if old:
+                self.in_use[old] = holder.id
+                holder.item = old
+                released = self.released.get(holder.id)
+                if released and released[-1] == (old, now):
+                    released.pop()
+            raise
+        self._hold(holder, item, now)
+        return item
 
+    def _pick_anywhere(self, holder: Holder, now: float) -> str:
+        """Uncoordinated: the whole pool, minus items in use and the holder's reuse window."""
         candidates = [
             item for item in self.items if item not in self.in_use and not self._recently_released(holder.id, item, now)
         ]
         if not candidates:
             raise RuntimeError(f"No item available for holder {holder.id}")
-
-        item = self.provider.choice(candidates, context=self._context(holder))
-        self._hold(holder, item, now)
-        return item
+        return self.provider.choice(candidates, context=self._context(holder))
 
     def _hold(self, holder: Holder, item: str, now: Optional[float] = None):
         self.in_use[item] = holder.id

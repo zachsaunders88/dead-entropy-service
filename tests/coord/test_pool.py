@@ -147,8 +147,11 @@ def test_uncoordinated_pool_refuses_when_nothing_is_eligible():
     a, b = _holder(0, 0), _holder(0, 1)
     pool.draw(a, 0.0)
     pool.draw(b, 0.0)
+    held = a.item
     with pytest.raises(RuntimeError):
         pool.draw(a, 1.0)  # the only free item is the one a just released
+    assert a.item == held and pool.in_use[held] == a.id  # a failed draw keeps the current item
+    assert pool.released.get(a.id, []) == []
 
 
 def test_withdraw_releases_the_item_into_the_reuse_history():
