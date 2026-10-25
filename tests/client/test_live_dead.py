@@ -6,11 +6,12 @@ import time
 
 import pytest
 import requests
-from helpers import POOL_CIDR, SCOPE, SECRET, UNREACHABLE, _host, _wait_for
+from helpers import POOL_CIDR, SCOPE, SECRET, TOKEN, UNREACHABLE, _host, _leased_pool, _wait_for
 
 from dead.client.health import Health
+from dead.client.lease import LaneLease
 from dead.client.providers import DeadEntropyProvider
-from dead.client.transport import DeadClient, LeaseConflict
+from dead.client.transport import DeadAuthError, DeadClient, DeadUnavailable, LeaseConflict
 from dead.service.epochs import (
     HMACKeySchedule,
     epoch_index,
@@ -80,3 +81,31 @@ def test_live_daemon_leases(live_dead_leases):
     assert again["lane"] == b["lane"]
     with pytest.raises(RuntimeError):
         DeadClient(UNREACHABLE).lease_acquire("live", 2)
+
+
+def test_client_sends_the_scope_token(live_dead_tokens, monkeypatch):
+    url = live_dead_tokens
+    client = DeadClient(url, token=TOKEN)
+    assert client.epoch_key("live")["key"]
+    grant = client.lease_acquire("live", 2)
+    client.lease_release("live", grant["lane"], grant["token"], 1)
+    assert client.entropy_int(8)["bits"] == 8
+    monkeypatch.setenv("DEAD_TOKEN", TOKEN)
+    assert DeadClient(url).epoch_key("live")["key"]  # from the environment
+    for bad in (DeadClient(url, token=""), DeadClient(url, token="wrong")):
+        with pytest.raises(DeadAuthError, match="401"):
+            bad.epoch_key("live")
+    with pytest.raises(DeadAuthError, match="403 wrong_scope"):
+        client.epoch_key("other")
+    with pytest.raises(DeadAuthError, match="403"):
+        client.lease_acquire("other", 2)
+    assert issubclass(DeadAuthError, DeadUnavailable)
+
+
+def test_a_refused_token_is_a_lease_failure_in_health(live_dead_tokens):
+    health = Health()
+    pool = _leased_pool(1)
+    lease = LaneLease(DeadClient(live_dead_tokens, token="wrong"), pool, health=health)
+    lease.tick(time.time(), [])
+    assert lease.lane is None
+    assert health.status == "degraded" and "refused the bearer token" in health.last_error["lease"]

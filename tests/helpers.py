@@ -14,6 +14,7 @@ from examples.ofrhm.pool import HostRecord, VIPPool
 
 SECRET = bytes(range(32))
 SCOPE = "test-v2"
+TOKEN = "live-token"  # bearer token for scope "live" on the live_dead_tokens daemon
 POOL_CIDR = "10.0.2.0/24"  # 254 addresses
 
 

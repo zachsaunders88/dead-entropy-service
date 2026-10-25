@@ -5,7 +5,9 @@ import time
 
 import pytest
 import requests
-from helpers import SECRET
+from helpers import SECRET, TOKEN
+
+from dead.service.auth import hash_token
 
 
 def _serve(port, **env):
@@ -54,3 +56,10 @@ def live_dead_leases():
 @pytest.fixture
 def live_dead_failing_reseeder():
     yield from _serve(8015, DEAD_TEST_KILL_RESEEDER_AFTER="3")
+
+
+@pytest.fixture
+def live_dead_tokens(tmp_path):
+    tokens = tmp_path / "tokens"
+    tokens.write_text(f"live {hash_token(TOKEN)}\n")
+    yield from _serve(8016, DEAD_TOKENS_FILE=str(tokens))

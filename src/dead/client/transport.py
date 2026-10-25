@@ -3,16 +3,22 @@ Ways to talk to DEAD: DeadClient over HTTP, LocalDead in-process.
 
 Both return the service's JSON bodies as dicts, raise LeaseConflict when DEAD
 refuses a lease request, and raise DeadUnavailable (a RuntimeError) when DEAD
-can't be reached. LaneLease takes either as its transport; DeadEntropyProvider
+can't be reached, or DeadAuthError (a DeadUnavailable) when it refuses the
+bearer token. LaneLease takes either as its transport; DeadEntropyProvider
 takes either as its client.
 """
 
+import os
 import time
 from typing import Callable, Optional
 
 
 class DeadUnavailable(RuntimeError):
     """DEAD could not be reached, or answered with an error."""
+
+
+class DeadAuthError(DeadUnavailable):
+    """DEAD refused the bearer token (401) or its scope (403)."""
 
 
 class LeaseConflict(Exception):
@@ -24,10 +30,15 @@ class LeaseConflict(Exception):
 
 
 class DeadClient:
-    """One method per DEAD endpoint. requests is imported on first use."""
+    """
+    One method per DEAD endpoint. requests is imported on first use. token is
+    the scope's bearer token, by default $DEAD_TOKEN; without one, requests go
+    unauthenticated, which only a DEAD with auth off accepts.
+    """
 
-    def __init__(self, server_url: str = "http://127.0.0.1:8000"):
+    def __init__(self, server_url: str = "http://127.0.0.1:8000", token: Optional[str] = None):
         self.server_url = server_url.rstrip("/")
+        self.token = token if token is not None else os.environ.get("DEAD_TOKEN") or None
         self._session = None
 
     @property
@@ -36,11 +47,26 @@ class DeadClient:
             import requests
 
             self._session = requests.Session()
+            if self.token:
+                self._session.headers["Authorization"] = f"Bearer {self.token}"
         return self._session
+
+    @staticmethod
+    def _check_auth(resp):
+        if resp.status_code in (401, 403):
+            try:
+                reason = resp.json().get("reason", "")
+            except ValueError:
+                reason = ""
+            raise DeadAuthError(f"DEAD refused the bearer token ({resp.status_code} {reason})")
 
     def _get(self, path: str, params: dict, timeout: float, ok_statuses=(200,)) -> dict:
         try:
             resp = self.session.get(f"{self.server_url}{path}", params=params, timeout=timeout)
+        except Exception as e:
+            raise DeadUnavailable(str(e)) from e
+        self._check_auth(resp)
+        try:
             if resp.status_code not in ok_statuses:
                 resp.raise_for_status()
             return resp.json()
@@ -52,6 +78,7 @@ class DeadClient:
             resp = self.session.post(f"{self.server_url}{path}", params=params, timeout=2.0)
         except Exception as e:
             raise DeadUnavailable(f"DEAD lease service unavailable: {e}") from e
+        self._check_auth(resp)
         if resp.status_code == 409:
             body = resp.json()
             raise LeaseConflict(body.get("reason", "conflict"), body.get("error", ""))

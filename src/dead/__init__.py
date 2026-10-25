@@ -11,7 +11,7 @@ leases; everything here runs in the members.
 from dead.client.health import Health
 from dead.client.lease import LaneLease, LaneMember
 from dead.client.providers import CoordinationSplit, DeadEntropyProvider, EntropyProvider, SecretsProvider
-from dead.client.transport import DeadClient, DeadUnavailable, LeaseConflict, LocalDead
+from dead.client.transport import DeadAuthError, DeadClient, DeadUnavailable, LeaseConflict, LocalDead
 from dead.coord.params import CoordinationParams, max_gap_s, quarantine_s
 from dead.coord.partition import DriftingLanePartition
 from dead.coord.pool import CoordinatedPool, Holder
@@ -22,6 +22,7 @@ __all__ = [
     "CoordinatedPool",
     "CoordinationParams",
     "CoordinationSplit",
+    "DeadAuthError",
     "DeadClient",
     "DeadEntropyProvider",
     "DeadUnavailable",
