@@ -299,10 +299,20 @@ def create_app() -> FastAPI:
     return app
 
 
-def serve_forever(host="127.0.0.1", port=8000):
-    """Entry point that runs the DEAD service."""
+def serve_forever(
+    host="127.0.0.1",
+    port=8000,
+    ssl_certfile: Optional[str] = None,
+    ssl_keyfile: Optional[str] = None,
+    ssl_ca_certs: Optional[str] = None,
+):
+    """Entry point that runs the DEAD service. A CA bundle turns on mTLS: clients need a certificate it signed."""
+    import ssl
+
     import uvicorn
 
+    if ssl_ca_certs and not ssl_certfile:
+        raise ValueError("mTLS needs the server's own certificate too (ssl_certfile)")
     uvicorn.run(
         "dead.service.app:create_app",
         factory=True,
@@ -310,4 +320,10 @@ def serve_forever(host="127.0.0.1", port=8000):
         port=port,
         reload=False,
         workers=1,
+        # an idle TLS keep-alive connection otherwise holds shutdown for asyncio's 30 s SSL timeout
+        timeout_graceful_shutdown=5,
+        ssl_certfile=ssl_certfile,
+        ssl_keyfile=ssl_keyfile,
+        ssl_ca_certs=ssl_ca_certs,
+        ssl_cert_reqs=ssl.CERT_REQUIRED if ssl_ca_certs else ssl.CERT_NONE,
     )

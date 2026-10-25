@@ -10,7 +10,7 @@ takes either as its client.
 
 import os
 import time
-from typing import Callable, Optional
+from typing import Callable, Optional, Tuple, Union
 
 
 class DeadUnavailable(RuntimeError):
@@ -33,12 +33,23 @@ class DeadClient:
     """
     One method per DEAD endpoint. requests is imported on first use. token is
     the scope's bearer token, by default $DEAD_TOKEN; without one, requests go
-    unauthenticated, which only a DEAD with auth off accepts.
+    unauthenticated, which only a DEAD with auth off accepts. For an https
+    URL, verify is the CA bundle to check DEAD's certificate against (default:
+    the system's) and cert this member's certificate for mTLS, a path or a
+    (cert, key) pair.
     """
 
-    def __init__(self, server_url: str = "http://127.0.0.1:8000", token: Optional[str] = None):
+    def __init__(
+        self,
+        server_url: str = "http://127.0.0.1:8000",
+        token: Optional[str] = None,
+        verify: Union[bool, str, None] = None,
+        cert: Union[str, Tuple[str, str], None] = None,
+    ):
         self.server_url = server_url.rstrip("/")
         self.token = token if token is not None else os.environ.get("DEAD_TOKEN") or None
+        self.verify = verify
+        self.cert = cert
         self._session = None
 
     @property
@@ -49,7 +60,17 @@ class DeadClient:
             self._session = requests.Session()
             if self.token:
                 self._session.headers["Authorization"] = f"Bearer {self.token}"
+            if self.verify is not None:
+                self._session.verify = self.verify
+            if self.cert is not None:
+                self._session.cert = self.cert
         return self._session
+
+    def close(self):
+        """Close the HTTP session; the next call opens a new one."""
+        if self._session is not None:
+            self._session.close()
+            self._session = None
 
     @staticmethod
     def _check_auth(resp):
