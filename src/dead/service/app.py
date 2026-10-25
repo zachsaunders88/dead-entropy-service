@@ -2,12 +2,16 @@
 DEAD HTTP service.
 
 /health is 200 'healthy' or 503 'degraded' with reasons (reseeder_dead,
-reseed_stale); an ephemeral epoch secret is a warning, not a 503. Every
+reseed_stale); an ephemeral epoch secret or auth being off is a warning,
+not a 503. Every
 /entropy, /entropy_int, /epoch_key and /epoch_keys response also carries
 `dead_health`, so a member learns DEAD is degraded on its next call
 without polling /health. Degraded DEAD keeps serving: outputs take fresh OS
 bytes on every call, so a stopped reseeder is a governance failure to signal,
 not an entropy failure to refuse service over.
+
+Endpoints that serve keys, leases or entropy need a bearer token when
+DEAD_TOKENS_FILE is set (auth.py).
 
 DEAD_TEST_KILL_RESEEDER_AFTER=n (tests only) makes every reseed after the
 n-th raise, to exercise the reseeder failure path end to end.
@@ -22,9 +26,10 @@ from contextlib import asynccontextmanager
 from threading import Lock
 from typing import Optional
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Header
 from fastapi.responses import JSONResponse
 
+from .auth import Tokens
 from .emn import EntropyMixingNetwork
 from .epochs import EpochKeyService, HashChainKeySchedule, HMACKeySchedule, KeySchedule
 from .leases import LaneLeaseTable, LeaseError
@@ -33,7 +38,7 @@ from .reseeder import Reseeder
 logger = logging.getLogger("dead.server")
 
 
-def dead_health(reseeder, epoch_service, now: float) -> dict:
+def dead_health(reseeder, epoch_service, now: float, auth_on: bool = True) -> dict:
     """DEAD's own governance health: is the refresh policy still running?"""
     reasons, warnings = [], []
     if not reseeder.alive:
@@ -42,6 +47,8 @@ def dead_health(reseeder, epoch_service, now: float) -> dict:
         reasons.append("reseed_stale")
     if epoch_service is not None and epoch_service.secret_source == "ephemeral":
         warnings.append("secret_ephemeral")
+    if not auth_on:
+        warnings.append("auth_off")
     return dict(
         status="degraded" if reasons else "healthy",
         reasons=reasons,
@@ -125,6 +132,10 @@ def create_app() -> FastAPI:
         reseeder.reseed_event = _failing_reseed  # type: ignore[method-assign]
 
     epoch_service = _build_epoch_service()
+    tokens_file = os.environ.get("DEAD_TOKENS_FILE")
+    tokens = Tokens.load(tokens_file) if tokens_file else None
+    if tokens is None:
+        logger.warning("DEAD_TOKENS_FILE unset: keys, leases and entropy are served without authentication")
 
     # Lane leases (DEAD v2.0). DEAD_LEASE_TTL_S is how long a lease lasts without
     # renewal; DEAD_LEASE_STALE_S is how long a lapsed member's holders may still be
@@ -147,12 +158,26 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="DEAD Entropy Service", lifespan=lifespan)
 
+    def _health() -> dict:
+        return dead_health(reseeder, epoch_service, time.time(), auth_on=tokens is not None)
+
     def _health_status() -> str:
-        return dead_health(reseeder, epoch_service, time.time())["status"]
+        return _health()["status"]
+
+    def _denied(authorization: Optional[str], scope: Optional[str]) -> Optional[JSONResponse]:
+        if tokens is None:
+            return None
+        refused = tokens.check(authorization, scope)
+        if refused is None:
+            return None
+        code, reason = refused
+        message = "token not valid for this scope" if code == 403 else "a valid bearer token is required"
+        headers = {"WWW-Authenticate": "Bearer"} if code == 401 else None
+        return JSONResponse({"error": message, "reason": reason}, status_code=code, headers=headers)
 
     @app.get("/health")
     def health():
-        body = dead_health(reseeder, epoch_service, time.time())
+        body = _health()
         return JSONResponse(body, status_code=200 if body["status"] == "healthy" else 503)
 
     @app.get("/status")
@@ -171,8 +196,10 @@ def create_app() -> FastAPI:
         }
 
     @app.get("/entropy")
-    def get_entropy(n: int = 32, context: Optional[str] = None):
+    def get_entropy(n: int = 32, context: Optional[str] = None, authorization: Optional[str] = Header(None)):
         """Return n bytes of entropy, base64 encoded."""
+        if denied := _denied(authorization, None):
+            return denied
         if n <= 0:
             return JSONResponse({"error": "n must be positive"}, status_code=400)
 
@@ -186,8 +213,10 @@ def create_app() -> FastAPI:
         return JSONResponse({"data": encoded, "n": n, "dead_health": _health_status()})
 
     @app.get("/entropy_int")
-    def get_entropy_int(bits: int = 64, context: Optional[str] = None):
+    def get_entropy_int(bits: int = 64, context: Optional[str] = None, authorization: Optional[str] = Header(None)):
         """Return an integer with the requested number of random bits."""
+        if denied := _denied(authorization, None):
+            return denied
         if bits <= 0:
             return JSONResponse({"error": "bits must be positive"}, status_code=400)
 
@@ -202,20 +231,24 @@ def create_app() -> FastAPI:
         return JSONResponse({"value": str(val), "bits": bits, "dead_health": _health_status()})
 
     @app.get("/epoch_key")
-    def get_epoch_key(scope: str = "global", epoch: Optional[int] = None):
+    def get_epoch_key(scope: str = "global", epoch: Optional[int] = None, authorization: Optional[str] = Header(None)):
         """
         Key for a clock-aligned epoch (the current one if `epoch` is omitted).
         Every instance with the same secret returns the same key for the same
         (scope, epoch). Epochs that have not started are refused.
         """
+        if denied := _denied(authorization, scope):
+            return denied
         try:
             return JSONResponse(dict(epoch_service.key(scope, epoch, time.time()), dead_health=_health_status()))
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
 
     @app.get("/epoch_keys")
-    def get_epoch_keys(scope: str, start: int, end: int):
+    def get_epoch_keys(scope: str, start: int, end: int, authorization: Optional[str] = Header(None)):
         """Keys for epochs start..end inclusive, for partition replay."""
+        if denied := _denied(authorization, scope):
+            return denied
         try:
             return JSONResponse(
                 dict(epoch_service.keys_body(scope, start, end, time.time()), dead_health=_health_status())
@@ -223,32 +256,45 @@ def create_app() -> FastAPI:
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
 
-    def _lease_call(fn, *args, **kwargs):
+    def _lease_call(authorization, fn, scope, *args, **kwargs):
+        if denied := _denied(authorization, scope):
+            return denied
         try:
-            return JSONResponse(fn(*args, time.time(), **kwargs))
+            return JSONResponse(fn(scope, *args, time.time(), **kwargs))
         except LeaseError as e:
             return JSONResponse({"error": str(e), "reason": e.reason}, status_code=409)
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
 
     @app.post("/lane_lease")
-    def lane_lease_acquire(scope: str, lanes: int, fp: Optional[str] = None):
+    def lane_lease_acquire(
+        scope: str, lanes: int, fp: Optional[str] = None, authorization: Optional[str] = Header(None)
+    ):
         """
         Lease any free lane of `scope`; the response says when it is safe to use.
         `fp` is the replica's coordination fingerprint; one that differs from the
         current holders' is refused (reason 'mismatch').
         """
-        return _lease_call(lease_table.acquire, scope, lanes, fp=fp)
+        return _lease_call(authorization, lease_table.acquire, scope, lanes, fp=fp)
 
     @app.post("/lane_lease/renew")
-    def lane_lease_renew(scope: str, lane: int, token: str, counter: int, fp: Optional[str] = None):
+    def lane_lease_renew(
+        scope: str,
+        lane: int,
+        token: str,
+        counter: int,
+        fp: Optional[str] = None,
+        authorization: Optional[str] = Header(None),
+    ):
         """Extend a lease. A counter not above the last one seen revokes it (clone)."""
-        return _lease_call(lease_table.renew, scope, lane, token, counter, fp=fp)
+        return _lease_call(authorization, lease_table.renew, scope, lane, token, counter, fp=fp)
 
     @app.post("/lane_lease/release")
-    def lane_lease_release(scope: str, lane: int, token: str, counter: int):
+    def lane_lease_release(
+        scope: str, lane: int, token: str, counter: int, authorization: Optional[str] = Header(None)
+    ):
         """Give a lane back after withdrawing every holder in it."""
-        return _lease_call(lease_table.release, scope, lane, token, counter)
+        return _lease_call(authorization, lease_table.release, scope, lane, token, counter)
 
     return app
 

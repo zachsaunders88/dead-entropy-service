@@ -3,6 +3,7 @@ dead command line.
 
   dead check-config   whether lane parameters are safe for a pool
   dead sim            run a fleet on simulated time and report collisions, withdrawals and signal latency
+  dead token          a new bearer token for a scope, and its line for DEAD_TOKENS_FILE
 """
 
 import argparse
@@ -104,6 +105,18 @@ def simulate(args: argparse.Namespace) -> int:
     return 0
 
 
+def token(args: argparse.Namespace) -> int:
+    from dead.service.auth import new_token
+
+    if not args.scope or "#" in args.scope or any(c.isspace() for c in args.scope):
+        print("invalid: a scope is one word, or * for every scope")
+        return 1
+    secret, digest = new_token()
+    print(f"token  {secret}")
+    print(f"line   {args.scope} {digest}")
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="dead")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -135,9 +148,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     sim.add_argument("--clone", action="append", default=[], metavar="MEMBER:T", help="the copy is named MEMBERc")
     sim.add_argument("--join", action="append", default=[], metavar="T", help="a new member leases a lane at T")
     sim.add_argument("--verbose", action="store_true", help="show the library's log lines while it runs")
+    tok = sub.add_parser("token", help="a new bearer token for a scope (* for every scope and /metrics)")
+    tok.add_argument("scope")
     args = parser.parse_args(argv)
     if args.command == "check-config":
         return check_config(args)
+    if args.command == "token":
+        return token(args)
     if args.command == "sim":
         try:
             return simulate(args)
