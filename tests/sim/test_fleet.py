@@ -93,17 +93,54 @@ def test_sidecar_split_collides_without_the_fingerprint():
     assert collided > 0
 
 
+HORIZON = 400.0
+MS = 1 / 30_000  # 1 ms in interval units
+
+
+def _clone_restore(n, seed, leased, placement, signal):
+    sim = FleetSim(n=n, lanes=8 if leased else 5, seed=seed, dead_placement=placement, restore_signal=signal)
+    for i in range(5):
+        sim.join(f"r{i}", lane_index=None if leased else i)
+    sim.run(99.99)
+    t0 = 100.0
+    window = sim.run(t0, events=[(t0, lambda: sim.clone("r3", "r3c"))])
+    detected = None
+    while sim.now < t0 + 20:
+        part = sim.run(sim.now + 0.05)
+        for k in window:
+            window[k] += part[k]
+        if leased and sim.replicas["r3"].lease.losses and sim.replicas["r3c"].lease.losses:
+            detected = sim.now - t0
+            break
+    span_before = sim.now - t0
+    t_end = sim.now
+    after = sim.run(HORIZON)
+    a = [t for t in sim.replicas["r3"].mutation_times[0] if t >= t0]
+    b = sim.replicas["r3c"].mutation_times[0]
+    simultaneous = bool(a and b and abs(a[0] - b[0]) < MS)
+    divergence = float("nan")
+    for x, y in zip(a, b, strict=False):  # runs differ in length, compare the overlap
+        if abs(x - y) >= MS:
+            divergence = min(x, y) - t0
+            break
+    return dict(
+        collided_before=window["collided"] / span_before,
+        collided_after=after["collided"] / (HORIZON - t_end),
+        detection=float("nan") if detected is None else detected,
+        first_mutation_simultaneous=float(simultaneous),
+        divergence=divergence,
+    )
+
+
 @pytest.mark.parametrize("seed", [5, 6, 9])
 def test_restore_redraw_desynchronises_a_co_located_clone(seed):
     # Sidecar DEAD and kernel cloned with the controller. Without purpose
     # contexts these seeds put the pair back in step: the clone's redraw and
     # the original's next request had equal context, so equal EMN state.
-    from s2_membership_experiment import clone_restore
-
     logging.disable(logging.CRITICAL)
     try:
-        locked = clone_restore(64, seed, leased=False, placement="sidecar", signal="none")
-        hooked = clone_restore(64, seed, leased=False, placement="sidecar", signal="hook")
+        locked = _clone_restore(64, seed, leased=False, placement="sidecar", signal="none")
+        hooked = _clone_restore(64, seed, leased=False, placement="sidecar", signal="hook")
     finally:
         logging.disable(logging.NOTSET)
     assert locked["collided_after"] == pytest.approx(1.0)
