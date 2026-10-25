@@ -9,7 +9,7 @@
 
 DEAD lets the replicas of a service make random choices from a shared pool without choosing the same thing at the same time, without becoming predictable to an outsider, and without degrading silently when the randomness behind those choices fails. A replica (a *member*) draws *items* from the pool for its *holders*: virtual IP addresses for hosts in a moving target defence, sites for inspection teams, ports for listeners, or units of work for workers.
 
-The problem DEAD addresses is architectural, not cryptographic. Replicas that each draw from a strong generator still collide when they share a pool, still fire on a schedule an observer can learn, and still fall back to a weak generator without anyone noticing; a better generator fixes none of these. DEAD partitions the pool into drifting lanes derived from shared epoch keys, so each member draws only inside its own lane and takes its timing from DEAD. A member that can no longer show an item to be safe withdraws the holder from it.
+The problem DEAD addresses is architectural, not cryptographic. Replicas that each draw from a strong generator still collide when they share a pool, still fire on a schedule an observer can learn, and still fall back to a weak generator without anyone noticing. The ESORICS paper shows these failures in OpenFlow Random Host Mutation (OF-RHM) with a cryptographically secure generator on every replica (see [Background](#background)). DEAD partitions the pool into drifting lanes derived from shared epoch keys, so each member draws only inside its own lane and takes its timing from DEAD. A member that can no longer show an item to be safe withdraws the holder from it.
 
 > **Status.** Pre-release (`0.1.0.dev0`). This repository is DEAD v2.0, the version prepared for the journal extension of the ESORICS 2026 paper (see [Background](#background)). The API may still change, and no licence has been chosen yet.
 
@@ -93,7 +93,7 @@ The same simulator is available as `dead.sim.FleetSim`, configured by `SimConfig
 ## Examples
 
 - [`examples/spot_checks`](examples/spot_checks): a spot-check rota in which inspection teams visit sites at times the sites cannot predict, written against the public API alone. `python -m examples.spot_checks --help` describes how to run members against a DEAD service.
-- [`examples/ofrhm`](examples/ofrhm): the OpenFlow Random Host Mutation controller from the research, in which hosts hold virtual IP addresses. It keeps the original names through thin adapters (`VIPPool`, `HostRecord`).
+- [`examples/ofrhm`](examples/ofrhm): the OF-RHM controller from the research, in which hosts hold virtual IP addresses. It keeps the original names through thin adapters (`VIPPool`, `HostRecord`).
 
 ## Layout
 
