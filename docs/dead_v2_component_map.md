@@ -21,6 +21,10 @@ Names below are the research repo's. In this repo the generic code has new names
 | `tests/s2_fleet_sim.py` | `dead.sim` (`FleetSim`, `SimConfig`, `report()`), and the `dead sim` command |
 | `tests/s2_membership_experiment.py` | dropped; results are reproduced from the research repo |
 | `app.py` quarantine and gap defaults | `dead.coord.params.quarantine_s`, `max_gap_s` |
+| none (endpoints were open) | `dead.service.auth` (bearer tokens per scope), `dead token`; TLS and mTLS flags on `dead-service` |
+| none | `dead.service.metrics` (`/metrics`) |
+| `LaneLeaseTable` state | the same table on a `LeaseStore` (`MemoryLeaseStore` by default) |
+| none | `Dockerfile`, `demo/compose.yaml` (fault demo) |
 
 v2.0 has two halves. The **DEAD service** (`controller/dead/`) serves entropy, clock-aligned epoch keys and lane leases. The **controller side** (`controller/`) turns those into collision-free address allocation, per-host mutation timing and a fail-loud health policy.
 
