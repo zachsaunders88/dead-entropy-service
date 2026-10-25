@@ -13,7 +13,8 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from helpers import SECRET
+import requests
+from helpers import SECRET, _wait_for
 
 from dead import DeadEntropyProvider, LocalDead
 from dead.service.emn import EntropyMixingNetwork
@@ -139,3 +140,56 @@ def test_two_member_processes_against_a_live_dead(live_dead_keys):
         for other_site, other_team, other_start, other_end in stays[i + 1 :]:
             overlap = site == other_site and team != other_team and start < other_end and other_start < end
             assert not overlap, (site, team, start, end, other_team, other_start, other_end)
+
+
+LEASED = ["-m", "examples.spot_checks", "--lease", "--lanes", "3", "--sites", "24", "--teams", "2"]
+
+
+def _member(*args):
+    env = dict(os.environ, PYTHONPATH=os.getcwd())
+    return subprocess.Popen(
+        [sys.executable, *LEASED, *args], env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
+    )
+
+
+def _health(port):
+    try:
+        return requests.get(f"http://127.0.0.1:{port}/health", timeout=0.5).json()
+    except requests.RequestException:
+        return None
+
+
+def test_both_copies_of_a_forked_member_lose_the_lease_and_move_apart(live_dead_leases):
+    # TTL 3 s: a renewal every second, so the fork shows within a few seconds
+    fork = ["--health-port", "9101", "--fork-after", "2", "--fork-health-port", "9102"]
+    proc = _member("--dead", live_dead_leases, "--interval", "1", "--for", "9", *fork)
+
+    def apart():
+        both = [_health(9101), _health(9102)]
+        if None in both:
+            return False
+        lanes = {h["lane"] for h in both}
+        return (
+            all(h["status"] == "healthy" and h["withdrawals"] >= 1 for h in both)
+            and len(lanes) == 2
+            and None not in lanes
+        )
+
+    assert _wait_for(apart, 7.0), (_health(9101), _health(9102))
+    out = proc.communicate(timeout=20)[0]
+    lines = [json.loads(line) for line in out.splitlines()]
+    assert len([line for line in lines if "forked" in line]) == 1
+    healths = {line["health"]["member"]: line["health"] for line in lines if "health" in line}
+    assert len(healths) == 2 and any(name.endswith("-clone") for name in healths)
+
+
+def test_member_on_a_key_replica_with_another_secret_is_refused_a_lane(live_dead_leases, live_dead_keys):
+    first = _member("--dead", live_dead_leases, "--for", "5", "--health-port", "9103")
+    assert _wait_for(lambda: (_health(9103) or {}).get("lane") is not None, 3.0)
+    # keys from a DEAD with another secret, leases from the scope's authority
+    rogue = _member("--dead", live_dead_leases, "--keys", live_dead_keys, "--epoch-length", "2", "--for", "3")
+    out = rogue.communicate(timeout=20)[0]
+    health = json.loads(out.splitlines()[-1])["health"]
+    assert health["status"] == "degraded" and health["lane"] is None
+    assert "differs from" in health["last_error"]["lease"]
+    assert json.loads(first.communicate(timeout=20)[0].splitlines()[-1])["health"]["status"] == "healthy"
