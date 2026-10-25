@@ -206,6 +206,7 @@ class SimReplica:
             twin.provider = SimProvider(self.sim.schedule, f"{seed}|{name}")
         twin.provider.reachable = self.provider.reachable
         twin.pool.provider = twin.provider
+        assert twin.pool.lanes is not None
         twin.pool.lanes.keys_for = twin.pool._fetch_epoch_keys
         twin.hosts = copy.deepcopy(self.hosts)
         for host in twin.hosts:
@@ -307,7 +308,7 @@ class FleetSim:
     # -- measurement -------------------------------------------------------
 
     def holdings(self) -> Counter:
-        held = Counter()
+        held: Counter = Counter()
         for name, replica in self.replicas.items():
             if not replica.alive and not (name in self.crashed and self.now < self.crashed[name] + self.crash_hold):
                 continue

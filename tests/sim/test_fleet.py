@@ -6,11 +6,11 @@ import logging
 
 import pytest
 from helpers import OTHER_SECRET, SECRET, _Clock, _host, _InProcessDead, _service, _split_pool
-from s2_fleet_sim import FleetSim
 
 from dead.client.lease import LaneLease
 from dead.client.transport import LocalDead
 from dead.service.leases import LaneLeaseTable
+from dead.sim import FleetSim
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])

@@ -49,7 +49,7 @@ from concurrent.futures import ProcessPoolExecutor
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
-from s2_fleet_sim import LEASE_STALE, LEASE_TTL, FleetSim
+from dead.sim import LEASE_STALE, LEASE_TTL, FleetSim
 
 RESULTS_PATH = os.path.join(os.path.dirname(__file__), "..", "documentation", "results", "s2_membership.json")
 T_CRIT = {9: 2.262}

@@ -10,12 +10,11 @@ import os
 import random
 from pathlib import Path
 
-from s2_fleet_sim import FleetSim
-
 from dead.client.providers import EntropyProvider
 from dead.coord.partition import DriftingLanePartition
 from dead.service.epochs import EpochKeyService, HashChainKeySchedule, HMACKeySchedule, secret_id
 from dead.service.leases import LaneLeaseTable, LeaseError
+from dead.sim import FleetSim
 from examples.ofrhm.pool import HostRecord, VIPPool
 
 GOLDEN = Path(__file__).parent / "golden" / "v2_behaviour.json"
