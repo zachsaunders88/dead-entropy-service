@@ -33,15 +33,19 @@ and two clones restored from one snapshot share a replica ID and so a lane
             lanes and collide, so it is refused a lane. The scope's
             fingerprint resets once no lane is held.
 
-The table is per-instance state. Key serving (epoch.py) can be replicated
-because it is deterministic; leasing needs a single authority, or an external
-lease store, which is the deployment's one centralised component.
+The table keeps its state in a LeaseStore, in memory by default, so one DEAD
+instance is a scope's lease authority. Key serving (epochs.py) can be
+replicated because it is deterministic; leasing needs that single authority,
+or an external store behind the same interface, which is the deployment's one
+centralised component.
 """
 
 import secrets
 import threading
-from dataclasses import dataclass
-from typing import Dict, Optional
+from dataclasses import dataclass, field
+from typing import Callable, Dict, Optional, Protocol, Tuple, TypeVar
+
+T = TypeVar("T")
 
 
 class LeaseError(Exception):
@@ -53,56 +57,97 @@ class LeaseError(Exception):
 
 
 @dataclass
-class _Lease:
+class Lease:
     token: str
     counter: int
     expires_at: float
 
 
-class _Scope:
-    def __init__(self, lanes: int):
-        self.lanes = lanes
-        self.leases: Dict[int, _Lease] = {}
-        self.safe_from: Dict[int, float] = {}
-        self.fp: Optional[str] = None
+@dataclass
+class ScopeState:
+    """Everything the table knows about one scope. Plain data, so a store can serialise it."""
+
+    lanes: int
+    leases: Dict[int, Lease] = field(default_factory=dict)
+    safe_from: Dict[int, float] = field(default_factory=dict)
+    fp: Optional[str] = None
+
+
+class LeaseStore(Protocol):
+    """
+    Where lease state lives. update() runs fn on the scope's state (None if
+    the scope is new) and stores the state it returns, atomically per scope.
+    fn may run more than once, when an external store retries after a
+    conflicting write, so it must not act outside the state it is given. If
+    fn raises, nothing is stored.
+    """
+
+    def update(self, scope: str, fn: Callable[[Optional[ScopeState]], Tuple[Optional[ScopeState], T]]) -> T: ...
+
+
+class MemoryLeaseStore:
+    """The default store: a dict in this process, so one DEAD instance is the scope's lease authority."""
+
+    def __init__(self) -> None:
+        self._scopes: Dict[str, ScopeState] = {}
+        self._lock = threading.Lock()
+
+    def update(self, scope: str, fn: Callable[[Optional[ScopeState]], Tuple[Optional[ScopeState], T]]) -> T:
+        with self._lock:
+            state, result = fn(self._scopes.get(scope))
+            if state is not None:
+                self._scopes[scope] = state
+            return result
 
 
 class LaneLeaseTable:
-    def __init__(self, ttl_s: float = 90.0, stale_s: float = 10.0, token_source=None):
+    def __init__(
+        self, ttl_s: float = 90.0, stale_s: float = 10.0, token_source=None, store: Optional[LeaseStore] = None
+    ):
         if ttl_s <= 0 or stale_s < 0:
             raise ValueError("ttl_s must be positive and stale_s non-negative")
         self.ttl_s = ttl_s
         self.stale_s = stale_s
         # Holder tokens. Simulations pass a seeded source so runs reproduce.
         self.token_source = token_source or (lambda: secrets.token_hex(16))
-        self._scopes: Dict[str, _Scope] = {}
-        self._lock = threading.Lock()
+        self.store: LeaseStore = store if store is not None else MemoryLeaseStore()
 
-    def _scope(self, scope: str, lanes: Optional[int] = None) -> _Scope:
-        state = self._scopes.get(scope)
-        if state is None:
-            if lanes is None:
-                raise LeaseError("unknown_scope", f"No leases in scope {scope!r}")
-            if lanes < 1:
-                raise ValueError("lanes must be positive")
-            state = self._scopes[scope] = _Scope(lanes)
-        elif lanes is not None and lanes != state.lanes:
-            raise ValueError(f"Scope {scope!r} has {state.lanes} lanes, not {lanes}")
-        return state
+    def _apply(self, scope: str, lanes: Optional[int], now: float, op: Callable[[ScopeState], dict]) -> dict:
+        """Run op on the scope's state through the store. A refusal is stored before it is raised (a fork revokes)."""
 
-    def _expire(self, state: _Scope, now: float):
+        def fn(state: Optional[ScopeState]) -> Tuple[Optional[ScopeState], object]:
+            if state is None:
+                if lanes is None:
+                    return None, LeaseError("unknown_scope", f"No leases in scope {scope!r}")
+                if lanes < 1:
+                    raise ValueError("lanes must be positive")
+                state = ScopeState(lanes)
+            elif lanes is not None and lanes != state.lanes:
+                raise ValueError(f"Scope {scope!r} has {state.lanes} lanes, not {lanes}")
+            self._expire(state, now)
+            try:
+                return state, op(state)
+            except LeaseError as e:
+                return state, e
+
+        result = self.store.update(scope, fn)
+        if isinstance(result, LeaseError):
+            raise result
+        return result  # type: ignore[return-value]
+
+    def _expire(self, state: ScopeState, now: float):
         for lane, lease in list(state.leases.items()):
             if lease.expires_at <= now:
                 del state.leases[lane]
                 state.safe_from[lane] = lease.expires_at + self.stale_s
 
-    def _held(self, state: _Scope, lane: int, token: str) -> _Lease:
+    def _held(self, state: ScopeState, lane: int, token: str) -> Lease:
         lease = state.leases.get(lane)
         if lease is None or lease.token != token:
             raise LeaseError("lost", f"Lane {lane} is not held by this token")
         return lease
 
-    def _check_counter(self, state: _Scope, lane: int, lease: _Lease, counter: int, now: float):
+    def _check_counter(self, state: ScopeState, lane: int, lease: Lease, counter: int, now: float):
         if counter <= lease.counter:
             del state.leases[lane]
             state.safe_from[lane] = now + self.ttl_s + self.stale_s
@@ -111,7 +156,7 @@ class LaneLeaseTable:
                 f"Lane {lane}: counter {counter} after {lease.counter}; two holders share this lease (snapshot clone)",
             )
 
-    def _check_fp(self, scope: str, state: _Scope, fp: Optional[str]):
+    def _check_fp(self, scope: str, state: ScopeState, fp: Optional[str]):
         if fp is None:
             return
         if not state.leases:
@@ -126,16 +171,14 @@ class LaneLeaseTable:
             )
 
     def acquire(self, scope: str, lanes: int, now: float, fp: Optional[str] = None) -> dict:
-        with self._lock:
-            state = self._scope(scope, lanes)
-            self._expire(state, now)
+        def op(state: ScopeState) -> dict:
             self._check_fp(scope, state, fp)
             free = [lane for lane in range(state.lanes) if lane not in state.leases]
             if not free:
                 raise LeaseError("full", f"All {state.lanes} lanes of {scope!r} are leased")
             # Prefer the lane that becomes safe soonest.
             lane = min(free, key=lambda l: (state.safe_from.get(l, float("-inf")), l))
-            lease = _Lease(self.token_source(), 0, now + self.ttl_s)
+            lease = Lease(self.token_source(), 0, now + self.ttl_s)
             state.leases[lane] = lease
             return dict(
                 scope=scope,
@@ -148,10 +191,10 @@ class LaneLeaseTable:
                 usable_from=max(now, state.safe_from.get(lane, now)),
             )
 
+        return self._apply(scope, lanes, now, op)
+
     def renew(self, scope: str, lane: int, token: str, counter: int, now: float, fp: Optional[str] = None) -> dict:
-        with self._lock:
-            state = self._scope(scope)
-            self._expire(state, now)
+        def op(state: ScopeState) -> dict:
             lease = self._held(state, lane, token)
             self._check_fp(scope, state, fp)
             self._check_counter(state, lane, lease, counter, now)
@@ -159,20 +202,22 @@ class LaneLeaseTable:
             lease.expires_at = now + self.ttl_s
             return dict(scope=scope, lane=lane, counter=counter, now=now, expires_at=lease.expires_at, ttl_s=self.ttl_s)
 
+        return self._apply(scope, None, now, op)
+
     def release(self, scope: str, lane: int, token: str, counter: int, now: float) -> dict:
-        with self._lock:
-            state = self._scope(scope)
-            self._expire(state, now)
+        def op(state: ScopeState) -> dict:
             lease = self._held(state, lane, token)
             self._check_counter(state, lane, lease, counter, now)
             del state.leases[lane]
             state.safe_from[lane] = now
             return dict(scope=scope, lane=lane, released=True, now=now)
 
+        return self._apply(scope, None, now, op)
+
     def snapshot(self, scope: str, now: float) -> dict:
-        with self._lock:
-            state = self._scope(scope)
-            self._expire(state, now)
+        def op(state: ScopeState) -> dict:
             return dict(
                 scope=scope, lanes=state.lanes, leased={lane: lease.expires_at for lane, lease in state.leases.items()}
             )
+
+        return self._apply(scope, None, now, op)
