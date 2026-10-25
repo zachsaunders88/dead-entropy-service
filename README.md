@@ -22,7 +22,7 @@ Members of one scope never hold the same item at the same time, and a failure in
 - The drift window mixes the pool (`W·S ≥ n ln n`); the default number of swaps per epoch is the smallest value that does.
 - A scope has one lease authority, so leased lanes are handed out by a single DEAD instance.
 
-DEAD does not protect a deployment whose epoch secret leaks, since anyone holding it can compute every lane. The service has no authentication yet, so for now it belongs on a trusted network.
+DEAD does not protect a deployment whose epoch secret leaks, since anyone holding it can compute every lane. For the same reason, once `DEAD_TOKENS_FILE` is set, the service serves a scope's keys and leases only to a bearer token issued for that scope; without the file, authentication is off and `/health` carries the warning `auth_off`.
 
 ## Install
 
@@ -41,7 +41,32 @@ DEAD_EPOCH_SECRET=<hex, 16 bytes or more> DEAD_EPOCH_LENGTH_S=30 dead-service --
 
 Instances that share `DEAD_EPOCH_SECRET` serve the same epoch keys; without it, each instance draws its own secret, which suits a single instance only. `python -m dead.service.epochs --secret-id <hex>` prints the secret's id, which members can pin to detect a DEAD started with a different secret. Lease timing comes from `DEAD_LEASE_TTL_S` (default 90) and `DEAD_LEASE_STALE_S` (default 10).
 
-The service answers on `/health`, `/status`, `/entropy`, `/entropy_int`, `/epoch_key`, `/epoch_keys` and `/lane_lease` (with `/renew` and `/release`).
+The service answers on `/health`, `/status`, `/metrics`, `/entropy`, `/entropy_int`, `/epoch_key`, `/epoch_keys` and `/lane_lease` (with `/renew` and `/release`).
+
+### Authentication and TLS
+
+Each line of the tokens file names a scope and the SHA-256 hash of a token, so reading the file gives no token away, and `dead token <scope>` generates a token together with the line to add. Epoch keys and leases need a token for their scope, while any listed token may draw entropy; scope `*` covers every scope and `/metrics`. `/health` and `/status` stay open for probes. Members send the token in `DEAD_TOKEN` (or pass `DeadClient(url, token=...)`), and the member's health reports a refused token in the same way as an unreachable DEAD.
+
+`dead-service --ssl-certfile cert.pem --ssl-keyfile key.pem` serves HTTPS. Adding `--ssl-ca-certs ca.pem` requires every client to present a certificate signed by that CA (mTLS), and members then pass `verify=` and `cert=` to `DeadClient`. TLS can equally be terminated at a reverse proxy in front of the service.
+
+### Metrics
+
+`/metrics` serves Prometheus metrics for reseeder liveness and reseed age, epoch-key and lease requests per scope, lease conflicts by reason (such as `forked` or `mismatch`), refused tokens, and changes in DEAD's own health. Scope labels come only from requests that passed authentication.
+
+## Run it in a container
+
+```sh
+docker build -t dead-entropy-service .
+docker run -p 8000:8000 -e DEAD_EPOCH_SECRET=<hex> dead-entropy-service
+```
+
+The image runs the service as a non-root user, and its health check reads `/health`, so a degraded DEAD (a stopped reseeder, for instance) marks the container unhealthy. CI builds the image for amd64 and arm64.
+
+`demo/compose.yaml` runs DEAD with three members of the spot-check rota and injects faults on one timeline. At 15 s one member copies itself, lease included, as two VMs restored from one snapshot would; at 20 s a member starts with epoch keys from a DEAD that holds a different secret; and at about 45 s DEAD's reseeder stops. An observer prints each change in health and exits 0 once every fault has shown its signal: both copies of the cloned member withdraw their teams and move to separate lanes, the member with the other secret is refused a lane, and DEAD and its members report themselves degraded. The observer fails the run if two teams ever hold one site.
+
+```sh
+docker compose -f demo/compose.yaml up --build --abort-on-container-exit --exit-code-from observer
+```
 
 ## Use it in a member
 
@@ -103,6 +128,8 @@ The same simulator is available as `dead.sim.FleetSim`, configured by `SimConfig
 | `src/dead/client` | Entropy providers, `DeadClient` and `LocalDead`, lane leases, health |
 | `src/dead/service` | The DEAD service: entropy mixing, reseeding, epoch keys, lease table |
 | `src/dead/sim.py` | Fleet simulator |
+| `demo/` | Compose demo with fault injection, and its observer |
+| `Dockerfile` | The service image (default target) and the demo image |
 | `tests/test_golden.py` | Pins the behaviour of v2.0 as imported; a refactor must leave it unchanged |
 | `docs/` | Component map |
 
