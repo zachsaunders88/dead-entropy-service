@@ -12,7 +12,7 @@ license-files = ["LICENSE"]
 dependencies = ["cryptography"]
 
 [project.optional-dependencies]
-service = ["fastapi", "uvicorn"]
+service = ["fastapi", "uvicorn", "prometheus_client"]
 client = ["requests"]
 examples = ["flask", "pyyaml", "pydantic"]
 dev = ["dead-entropy-service[service,client,examples]", "pytest", "httpx2", "pytest-cov", "ruff", "mypy"]

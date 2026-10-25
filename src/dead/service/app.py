@@ -11,7 +11,8 @@ bytes on every call, so a stopped reseeder is a governance failure to signal,
 not an entropy failure to refuse service over.
 
 Endpoints that serve keys, leases or entropy need a bearer token when
-DEAD_TOKENS_FILE is set (auth.py).
+DEAD_TOKENS_FILE is set (auth.py). /metrics serves Prometheus metrics
+(metrics.py), to a '*' token when auth is on.
 
 DEAD_TEST_KILL_RESEEDER_AFTER=n (tests only) makes every reseed after the
 n-th raise, to exercise the reseeder failure path end to end.
@@ -27,12 +28,14 @@ from threading import Lock
 from typing import Optional
 
 from fastapi import FastAPI, Header
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST
 
-from .auth import Tokens
+from .auth import ANY_SCOPE, Tokens
 from .emn import EntropyMixingNetwork
 from .epochs import EpochKeyService, HashChainKeySchedule, HMACKeySchedule, KeySchedule
 from .leases import LaneLeaseTable, LeaseError
+from .metrics import Metrics
 from .reseeder import Reseeder
 
 logger = logging.getLogger("dead.server")
@@ -146,6 +149,7 @@ def create_app() -> FastAPI:
         stale_s=float(os.environ.get("DEAD_LEASE_STALE_S", "10")),
     )
 
+    metrics = Metrics(reseeder)
     start_ts = time.time()
 
     @asynccontextmanager
@@ -159,7 +163,9 @@ def create_app() -> FastAPI:
     app = FastAPI(title="DEAD Entropy Service", lifespan=lifespan)
 
     def _health() -> dict:
-        return dead_health(reseeder, epoch_service, time.time(), auth_on=tokens is not None)
+        body = dead_health(reseeder, epoch_service, time.time(), auth_on=tokens is not None)
+        metrics.observe_health(body["status"])
+        return body
 
     def _health_status() -> str:
         return _health()["status"]
@@ -171,6 +177,7 @@ def create_app() -> FastAPI:
         if refused is None:
             return None
         code, reason = refused
+        metrics.auth_failures.labels(reason=reason).inc()
         message = "token not valid for this scope" if code == 403 else "a valid bearer token is required"
         headers = {"WWW-Authenticate": "Bearer"} if code == 401 else None
         return JSONResponse({"error": message, "reason": reason}, status_code=code, headers=headers)
@@ -194,6 +201,13 @@ def create_app() -> FastAPI:
             "secret_id": epoch_service.secret_id,
             "secret_source": epoch_service.secret_source,
         }
+
+    @app.get("/metrics")
+    def get_metrics(authorization: Optional[str] = Header(None)):
+        if denied := _denied(authorization, ANY_SCOPE):
+            return denied
+        _health()  # a scrape sees a transition even if nothing else called
+        return Response(metrics.render(), media_type=CONTENT_TYPE_LATEST)
 
     @app.get("/entropy")
     def get_entropy(n: int = 32, context: Optional[str] = None, authorization: Optional[str] = Header(None)):
@@ -239,6 +253,7 @@ def create_app() -> FastAPI:
         """
         if denied := _denied(authorization, scope):
             return denied
+        metrics.key_requests.labels(scope=scope, endpoint="epoch_key").inc()
         try:
             return JSONResponse(dict(epoch_service.key(scope, epoch, time.time()), dead_health=_health_status()))
         except ValueError as e:
@@ -249,6 +264,7 @@ def create_app() -> FastAPI:
         """Keys for epochs start..end inclusive, for partition replay."""
         if denied := _denied(authorization, scope):
             return denied
+        metrics.key_requests.labels(scope=scope, endpoint="epoch_keys").inc()
         try:
             return JSONResponse(
                 dict(epoch_service.keys_body(scope, start, end, time.time()), dead_health=_health_status())
@@ -259,9 +275,11 @@ def create_app() -> FastAPI:
     def _lease_call(authorization, fn, scope, *args, **kwargs):
         if denied := _denied(authorization, scope):
             return denied
+        metrics.lease_requests.labels(scope=scope, op=fn.__name__).inc()
         try:
             return JSONResponse(fn(scope, *args, time.time(), **kwargs))
         except LeaseError as e:
+            metrics.lease_conflicts.labels(scope=scope, reason=e.reason).inc()
             return JSONResponse({"error": str(e), "reason": e.reason}, status_code=409)
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
