@@ -12,7 +12,7 @@ from dead.client.health import Health
 from dead.client.lease import LaneLease, LaneMember
 from dead.client.providers import CoordinationSplit, DeadEntropyProvider, EntropyProvider, SecretsProvider
 from dead.client.transport import DeadClient, DeadUnavailable, LeaseConflict, LocalDead
-from dead.coord.params import CoordinationParams
+from dead.coord.params import CoordinationParams, max_gap_s, quarantine_s
 from dead.coord.partition import DriftingLanePartition
 from dead.coord.pool import CoordinatedPool, Holder
 from dead.coord.scheduler import MAX_POLL_GAP_S, JitteredScheduler
@@ -37,4 +37,6 @@ __all__ = [
     "LocalDead",
     "MAX_POLL_GAP_S",
     "SecretsProvider",
+    "max_gap_s",
+    "quarantine_s",
 ]

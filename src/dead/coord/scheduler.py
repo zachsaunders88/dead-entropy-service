@@ -9,15 +9,10 @@ import threading
 import time
 from typing import Callable, Dict, List, Optional, Tuple
 
+from dead.coord.params import MAX_POLL_GAP_S, WAKE_CAP_S
 from dead.coord.pool import CoordinatedPool, Holder
 
 logger = logging.getLogger(__name__)
-
-# Longest gap between two polls: _loop sleeps get_jitter(1.0, 0.5), at most
-# 1.5 s, plus a margin for DEAD round trips during a poll. (Per-holder mode
-# wakes at least every WAKE_CAP_S, so the same bound holds.)
-MAX_POLL_GAP_S = 1.5 + 1.0
-WAKE_CAP_S = 1.0
 
 
 class JitteredScheduler:
@@ -75,7 +70,7 @@ class JitteredScheduler:
         # DEAD per draw, and _loop sleeps until the next such time (at most
         # WAKE_CAP_S, so leases and withdrawal keep their cadence). The
         # longest gap between draws is then I + R plus one wake, which the
-        # lane quarantine must cover (CoordinationParams.max_gap_s).
+        # lane quarantine must cover (dead.coord.params.max_gap_s).
         self.jitter_s = jitter_s
         self.holder_jitter: Dict[str, float] = {}
 

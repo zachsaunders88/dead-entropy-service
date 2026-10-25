@@ -6,7 +6,7 @@ builder. Kept apart from app.py (Flask), same split as the research repo.
 import logging
 import time
 
-from dead.coord.scheduler import MAX_POLL_GAP_S
+from dead.coord.params import max_gap_s, quarantine_s
 from examples.ofrhm.pool import VIPPool
 
 logger = logging.getLogger("controller_wiring")
@@ -28,7 +28,7 @@ def mutation_jitter_s(vip_cfg) -> float:
 
 def max_mutation_gap_s(vip_cfg) -> float:
     """Longest gap between two mutations of one host: I, plus R, plus one poll."""
-    return vip_cfg.mutation_interval + mutation_jitter_s(vip_cfg) + MAX_POLL_GAP_S
+    return max_gap_s(vip_cfg.mutation_interval, mutation_jitter_s(vip_cfg))
 
 
 def default_quarantine_s(vip_cfg) -> float:
@@ -36,7 +36,7 @@ def default_quarantine_s(vip_cfg) -> float:
     Quarantine for addresses entering a lane: the longest gap between two
     mutations of one host plus twice the clock skew between replicas.
     """
-    return max_mutation_gap_s(vip_cfg) + 2 * vip_cfg.max_clock_skew_s
+    return quarantine_s(vip_cfg.mutation_interval, mutation_jitter_s(vip_cfg), vip_cfg.max_clock_skew_s)
 
 
 def build_vip_pool(vip_cfg, entropy_provider, pool_cls=VIPPool) -> VIPPool:

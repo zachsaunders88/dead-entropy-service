@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from dead.coord.params import CoordinationParams
+from dead.coord.params import MAX_POLL_GAP_S, CoordinationParams, max_gap_s, quarantine_s
 
 ITEMS = [f"job-{i:03}" for i in range(100)]
 BASE = CoordinationParams(lane_count=4, epoch_length_s=30.0, quarantine_s=41.0)
@@ -66,3 +66,13 @@ def test_fingerprint_covers_every_shared_input_and_nothing_else():
 def test_fingerprint_needs_resolved_params():
     with pytest.raises(ValueError):
         BASE.fingerprint("hmac:abcd", ITEMS)
+
+
+def test_schedule_maths():
+    # interval 30 s, jitter 7.5 s, skew 0.5 s: the OF-RHM defaults
+    assert MAX_POLL_GAP_S == 2.5
+    assert max_gap_s(30, 7.5) == 40.0
+    assert quarantine_s(30, 7.5, 0.5) == 41.0
+    assert quarantine_s(30, 0, 0.5) == 33.5
+    assert quarantine_s(1, 0.25, 0, poll_gap_s=0.1) == pytest.approx(1.35)
+    replace(BASE, max_gap_s=max_gap_s(30, 7.5)).resolve(len(ITEMS))  # 41 covers it

@@ -8,6 +8,13 @@ from typing import Iterable, Optional
 
 from .partition import MAX_KEY_SPAN, DriftingLanePartition
 
+# Longest gap between two scheduler polls: JitteredScheduler._loop sleeps
+# get_jitter(1.0, 0.5), at most 1.5 s, plus a margin for DEAD round trips
+# during a poll. (Per-holder mode wakes at least every WAKE_CAP_S, so the same
+# bound holds.)
+MAX_POLL_GAP_S = 1.5 + 1.0
+WAKE_CAP_S = 1.0
+
 MAX_QUARANTINE_EPOCHS = 64
 MAX_WINDOW_EPOCHS = MAX_KEY_SPAN - 66  # leaves room for the quarantine lookback in one key batch
 
@@ -83,3 +90,17 @@ class CoordinationParams:
             quarantine_s=self.quarantine_s,
         )
         return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def max_gap_s(interval_s: float, jitter_s: float, poll_gap_s: float = MAX_POLL_GAP_S) -> float:
+    """Longest gap between two draws of a holder under JitteredScheduler: I + R + one poll."""
+    return interval_s + jitter_s + poll_gap_s
+
+
+def quarantine_s(interval_s: float, jitter_s: float, max_skew_s: float, poll_gap_s: float = MAX_POLL_GAP_S) -> float:
+    """
+    Smallest safe quarantine for that schedule: the longest gap between draws
+    plus twice the clock skew between members. Below it, an item can reach its
+    new lane while its old holder still has it.
+    """
+    return max_gap_s(interval_s, jitter_s, poll_gap_s) + 2 * max_skew_s
