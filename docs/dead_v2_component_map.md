@@ -18,6 +18,9 @@ Names below are the research repo's. In this repo the generic code has new names
 | `DeadHealth` | `dead.client.health.Health` (snapshot key `withdrawn`) |
 | `membership.py` | `dead.client.lease` (`LaneLease`), `dead.client.transport` (`LocalDead`, `LeaseConflict`) |
 | `DeadEntropyProvider` HTTP calls | `dead.client.transport.DeadClient` |
+| `tests/s2_fleet_sim.py` | `dead.sim` (`FleetSim`, `SimConfig`, `report()`), and the `dead sim` command |
+| `tests/s2_membership_experiment.py` (E7) | dropped; results are reproduced from the research repo |
+| `app.py` quarantine and gap defaults | `dead.coord.params.quarantine_s`, `max_gap_s` |
 
 v2.0 has two halves. The **DEAD service** (`controller/dead/`) serves entropy, clock-aligned epoch keys and lane leases. The **controller side** (`controller/`) turns those into collision-free address allocation, per-host mutation timing and a fail-loud health policy.
 
