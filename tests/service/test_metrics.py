@@ -19,6 +19,7 @@ def _scrape(client, **kw):
 
 def test_metrics_count_keys_leases_and_conflicts(monkeypatch):
     monkeypatch.delenv("DEAD_TOKENS_FILE", raising=False)
+    monkeypatch.setenv("DEAD_LEASE_FRESH", "1")
     with TestClient(create_app()) as c:
         c.get("/epoch_key", params=dict(scope="a"))
         c.get("/epoch_keys", params=dict(scope="a", start=0, end=2))

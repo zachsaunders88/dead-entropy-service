@@ -27,3 +27,17 @@ def test_each_app_gets_its_own_state():
     a, b = create_app(), create_app()
     with TestClient(a) as ca, TestClient(b) as cb:
         assert ca.get("/status").json()["secret_id"] != cb.get("/status").json()["secret_id"]
+
+
+def test_a_started_dead_assumes_a_restart_unless_told_fresh(monkeypatch):
+    monkeypatch.delenv("DEAD_TOKENS_FILE", raising=False)
+    monkeypatch.delenv("DEAD_LEASE_FRESH", raising=False)
+    with TestClient(create_app()) as c:
+        r = c.post("/lane_lease", params=dict(scope="a", lanes=2))
+        assert r.status_code == 409 and r.json()["reason"] == "restarting"
+        # a holder from before the restart keeps its lane
+        r = c.post("/lane_lease/renew", params=dict(scope="a", lane=1, token="t", counter=5, lanes=2))
+        assert r.status_code == 200 and r.json()["lane"] == 1
+    monkeypatch.setenv("DEAD_LEASE_FRESH", "1")
+    with TestClient(create_app()) as c:
+        assert c.post("/lane_lease", params=dict(scope="a", lanes=2)).status_code == 200

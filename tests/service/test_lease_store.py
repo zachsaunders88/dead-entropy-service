@@ -2,6 +2,7 @@
 
 import copy
 import random
+from unittest.mock import ANY
 
 import pytest
 
@@ -93,3 +94,16 @@ def test_unknown_scope_creates_nothing_and_bad_lanes_store_nothing():
     with pytest.raises(ValueError):
         table.acquire("s", 0, 0.0)
     assert cas.data.get("s", (0, None))[1] is None
+
+
+def test_restart_readoption_on_a_retrying_store():
+    cas = CasStore()
+    table = LaneLeaseTable(ttl_s=90, stale_s=10, store=cas, fresh=False, started_at=0.0)
+    table.renew("s", 1, "t-old", 5, 10.0, lanes=2)
+    _, state = cas.data["s"]
+    assert state.adopted == {1} and state.leases[1].counter == 5
+    with pytest.raises(LeaseError, match="not held"):
+        table.renew("s", 1, "t-other", 1, 11.0, lanes=2)  # once per lane, retries included
+    assert table.acquire("s", 2, 95.0) == dict(
+        scope="s", lane=0, token=ANY, counter=0, now=95.0, expires_at=185.0, ttl_s=90, usable_from=100.0
+    )

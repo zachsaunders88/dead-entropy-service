@@ -15,6 +15,7 @@ from dead.client.health import Health
 from dead.client.lease import LaneLease
 from dead.client.providers import DeadEntropyProvider, SecretsProvider
 from dead.client.transport import LocalDead
+from dead.coord.params import MAX_POLL_GAP_S
 from dead.coord.pool import CoordinatedPool, Holder
 from dead.coord.scheduler import JitteredScheduler
 from dead.service.epochs import HMACKeySchedule
@@ -156,6 +157,69 @@ def test_restore_failure_is_signalled_not_blocking():
     scheduler._check_restore(time.time())
     assert time.monotonic() - started < 2.0  # one attempt, not startup_timeout_s
     assert health.failures["restore"] == 1 and scheduler.restores == []
+
+
+class _BlockingDead:
+    """Draws against a DEAD that drops packets: each attempt blocks, then fails."""
+
+    def __init__(self, block_s):
+        self.block_s = block_s
+        self.attempts = []
+
+    def __call__(self, holder, now=None):
+        self.attempts.append(holder.id)
+        time.sleep(self.block_s)
+        raise RuntimeError("DEAD entropy unavailable: timed out")
+
+
+def _overdue_fleet(at):
+    pool = _fleet(3, epoch_length_s=30.0, quarantine_s=33.5)[0]
+    hosts = [HostRecord(f"h{j}", f"host-{j}", f"10.0.0.{j + 1}", "s1", 30) for j in range(6)]
+    for j, h in enumerate(hosts):
+        pool._allocate_vip(h, f"10.0.1.{j + 1}", at)
+    victim = hosts[-1]
+    deadline = time.time() + MAX_POLL_GAP_S + 0.5
+    pool.safe_until = lambda h: deadline if h is victim else float("inf")
+    withdrawn_at = []
+    real_withdraw = pool.withdraw
+    pool.withdraw = lambda h, now: (withdrawn_at.append(time.time()), real_withdraw(h, now))
+    return pool, hosts, victim, deadline, withdrawn_at
+
+
+def test_withdrawal_is_not_starved_by_blocking_dead_calls():
+    # With DEAD dropping packets, one pass over every due holder blocked on
+    # each draw, and the lane-safety check ran only at its end.
+    t0 = time.time()
+    pool, hosts, victim, deadline, withdrawn_at = _overdue_fleet(t0 - 100)  # all overdue
+    dead = _BlockingDead(block_s=0.8)
+    scheduler = JitteredScheduler(pool, hosts, health=Health(), draw=dead)
+
+    scheduler.poll_once(t0)
+    took = time.time() - t0
+    assert withdrawn_at and withdrawn_at[0] < deadline  # one pass used to be 4.8 s
+    assert victim.item is None
+    assert took < 2.5  # the pass yields after its budget
+    first = list(dead.attempts)
+    scheduler.poll_once(time.time())
+    # The next poll resumes after the holders the first one reached.
+    assert dead.attempts[len(first)] == hosts[len(first)].id
+
+
+def test_withdrawal_is_not_starved_by_blocking_fire_jitter():
+    # Per-holder mode draws each holder's J from DEAD inside _due; those calls
+    # block as well, with no draw to follow them.
+    t0 = time.time()
+    pool, hosts, victim, deadline, withdrawn_at = _overdue_fleet(t0)  # none due
+
+    def slow_jitter(base, jitter_fraction=0.5, **kw):
+        time.sleep(0.8)
+        return base
+
+    pool.provider.get_jitter = slow_jitter
+    scheduler = JitteredScheduler(pool, hosts, jitter_s=7.5)
+    scheduler.poll_once(t0)
+    assert withdrawn_at and withdrawn_at[0] < deadline  # one check per poll: 4.8 s
+    assert time.time() - t0 < 2.5
 
 
 def test_lease_fork_triggers_restore():

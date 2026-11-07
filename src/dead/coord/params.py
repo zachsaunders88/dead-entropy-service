@@ -8,12 +8,21 @@ from typing import Iterable, Optional
 
 from .partition import MAX_KEY_SPAN, DriftingLanePartition
 
-# Longest gap between two scheduler polls: JitteredScheduler._loop sleeps
-# get_jitter(1.0, 0.5), at most 1.5 s, plus a margin for DEAD round trips
-# during a poll. (Per-holder mode wakes at least every WAKE_CAP_S, so the same
-# bound holds.)
+# Longest gap between two lane-safety checks: JitteredScheduler._loop sleeps
+# get_jitter(1.0, 0.5), at most 1.5 s, plus a margin for DEAD round trips.
+# (Per-holder mode wakes at least every WAKE_CAP_S, so the same bound holds.)
+# On the wall clock a check also follows every DEAD call the scheduler makes,
+# so the longest single step must fit too: a draw, at most /epoch_keys (1.5 s
+# timeout) then /entropy_int (1.0 s), or a lease call (2.0 s). It also feeds
+# the lane quarantine (max_gap_s), so raising it changes the lanes.
 MAX_POLL_GAP_S = 1.5 + 1.0
 WAKE_CAP_S = 1.0
+# Wall time one poll may spend drawing before it yields to the next wake.
+# With DEAD dropping packets each failed attempt blocks for its timeout, so a
+# pass over every due holder could take many seconds and delay lease renewal
+# and restore checks. Lease ticks are then at most about 5 s apart, which the
+# lease's stale_s (10 s by default) covers.
+POLL_BUDGET_S = 1.0
 
 MAX_QUARANTINE_EPOCHS = 64
 MAX_WINDOW_EPOCHS = MAX_KEY_SPAN - 66  # leaves room for the quarantine lookback in one key batch

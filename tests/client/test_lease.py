@@ -123,3 +123,37 @@ def test_lease_authority_refuses_mismatched_fingerprint():
     c = LaneLease(LocalDead(table, clock), _split_pool(_KeyProvider(HMACKeySchedule(SECRET), 3), swaps=1.0))
     c.tick(clock.t, [])
     assert c.lane is not None
+
+
+def test_restarted_authority_readopts_live_holders_and_holds_new_leases_back():
+    # An empty table after a restart would hand a lane out as usable at once
+    # while its old holder had not yet renewed.
+    clock = _Clock(0.0)
+    old = LaneLeaseTable(ttl_s=90, stale_s=10)
+    pools = [_leased_pool(s) for s in (1, 2)]
+    leases = [LaneLease(LocalDead(old, clock), p) for p in pools]
+    hosts = [[_host(r)] for r in range(2)]
+    for lease, pool, hs in zip(leases, pools, hosts, strict=True):
+        lease.tick(0.0, hs)
+        pool.draw(hs[0], 1.0)
+    assert [x.lane for x in leases] == [0, 1]
+
+    new = LaneLeaseTable(ttl_s=90, stale_s=10, fresh=False, started_at=20.0)
+    for lease in leases:
+        lease.transport = LocalDead(new, clock)
+    joiner_pool = _leased_pool(3)
+    joiner = LaneLease(LocalDead(new, clock), joiner_pool)
+    clock.t = 21.0
+    joiner.tick(21.0, [])
+    assert joiner.lane is None  # refused while old leases may be live
+
+    clock.t = 30.0  # both holders' first renewal
+    for lease, hs in zip(leases, hosts, strict=True):
+        lease.tick(30.0, hs)
+    assert [x.lane for x in leases] == [0, 1] and [x.losses for x in leases] == [0, 0]
+    assert all(hs[0].item for hs in hosts)
+
+    clock.t = 111.0  # grace over
+    joiner.tick(111.0, [])
+    assert joiner.lane not in (None, 0, 1)
+    assert joiner_pool.lane_usable_from == pytest.approx(120.0)

@@ -39,7 +39,7 @@ pip install -e ".[dev]"              # everything, plus the test and lint tools
 DEAD_EPOCH_SECRET=<hex, 16 bytes or more> DEAD_EPOCH_LENGTH_S=30 dead-service --port 8000
 ```
 
-Instances that share `DEAD_EPOCH_SECRET` serve the same epoch keys; without it, each instance draws its own secret, which suits a single instance only. `python -m dead.service.epochs --secret-id <hex>` prints the secret's id, which members can pin to detect a DEAD started with a different secret. Lease timing comes from `DEAD_LEASE_TTL_S` (default 90) and `DEAD_LEASE_STALE_S` (default 10).
+Instances that share `DEAD_EPOCH_SECRET` serve the same epoch keys; without it, each instance draws its own secret, which suits a single instance only. `python -m dead.service.epochs --secret-id <hex>` prints the secret's id, which members can pin to detect a DEAD started with a different secret. Lease timing comes from `DEAD_LEASE_TTL_S` (default 90) and `DEAD_LEASE_STALE_S` (default 10). A restarted service has lost its lease table while members may still hold their lanes, so for `DEAD_LEASE_TTL_S` seconds after starting it refuses new leases and returns each lane to the first member that renews it. Set `DEAD_LEASE_FRESH=1` only on a first start, when no member holds a lease yet.
 
 The service answers on `/health`, `/status`, `/metrics`, `/entropy`, `/entropy_int`, `/epoch_key`, `/epoch_keys` and `/lane_lease` (with `/renew` and `/release`).
 

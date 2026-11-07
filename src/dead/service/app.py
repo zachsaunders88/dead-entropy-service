@@ -144,9 +144,13 @@ def create_app() -> FastAPI:
     # renewal; DEAD_LEASE_STALE_S is how long a lapsed member's holders may still be
     # using their items (for addresses: DNS TTL, open flows) plus the member's
     # reaction time. This table is per-instance: run one lease authority per scope.
+    # DEAD_LEASE_FRESH=1 says no member holds a lease yet (first start only);
+    # otherwise a restart is assumed and lanes wait out the old leases (leases.py).
     lease_table = LaneLeaseTable(
         ttl_s=float(os.environ.get("DEAD_LEASE_TTL_S", "90")),
         stale_s=float(os.environ.get("DEAD_LEASE_STALE_S", "10")),
+        fresh=os.environ.get("DEAD_LEASE_FRESH", "0") == "1",
+        started_at=time.time(),
     )
 
     metrics = Metrics(reseeder)
@@ -302,10 +306,11 @@ def create_app() -> FastAPI:
         token: str,
         counter: int,
         fp: Optional[str] = None,
+        lanes: Optional[int] = None,
         authorization: Optional[str] = Header(None),
     ):
         """Extend a lease. A counter not above the last one seen revokes it (clone)."""
-        return _lease_call(authorization, lease_table.renew, scope, lane, token, counter, fp=fp)
+        return _lease_call(authorization, lease_table.renew, scope, lane, token, counter, fp=fp, lanes=lanes)
 
     @app.post("/lane_lease/release")
     def lane_lease_release(

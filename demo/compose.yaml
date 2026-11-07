@@ -36,6 +36,7 @@ services:
       DEAD_EPOCH_LENGTH_S: "4"
       DEAD_LEASE_TTL_S: "6"
       DEAD_LEASE_STALE_S: "2"
+      DEAD_LEASE_FRESH: "1"  # a first start: no member holds a lease yet
       DEAD_TOKENS_FILE: /demo/tokens
       DEAD_TEST_KILL_RESEEDER_AFTER: "400"
 

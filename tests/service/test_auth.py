@@ -48,7 +48,8 @@ def test_scope_endpoints_need_that_scopes_token(tokens_file):
         assert r.status_code == 403
 
 
-def test_leases_need_the_scope_token_and_entropy_any_token(tokens_file):
+def test_leases_need_the_scope_token_and_entropy_any_token(tokens_file, monkeypatch):
+    monkeypatch.setenv("DEAD_LEASE_FRESH", "1")
     with TestClient(create_app()) as c:
         lease = dict(scope="audit", lanes=2)
         assert c.post("/lane_lease", params=lease).status_code == 401

@@ -56,3 +56,18 @@ def test_lapsed_lane_is_held_back_and_clean_release_is_not():
     late = [table.acquire("s", 2, 95.0) for _ in range(2)]
     by_lane = {g["lane"]: g["usable_from"] for g in late}
     assert by_lane[a["lane"]] == 100.0
+
+
+def test_readoption_is_once_per_lane_and_only_in_the_grace_window():
+    table = LaneLeaseTable(ttl_s=90, stale_s=10, fresh=False, started_at=0.0)
+    table.renew("s", 0, "t-old", 5, 10.0, lanes=2)
+    table.release("s", 0, "t-old", 6, 11.0)
+    with pytest.raises(LeaseError, match="not held"):
+        table.renew("s", 0, "t-other", 1, 12.0, lanes=2)  # a second stale token
+    with pytest.raises(LeaseError) as e:
+        table.acquire("s", 2, 50.0)
+    assert e.value.reason == "restarting"
+    with pytest.raises(LeaseError, match="not held"):
+        table.renew("s", 1, "t-late", 1, 91.0, lanes=2)  # after the grace window
+    usable = {g["lane"]: g["usable_from"] for g in (table.acquire("s", 2, 95.0) for _ in range(2))}
+    assert usable == {0: 95.0, 1: 100.0}  # released, and never re-adopted

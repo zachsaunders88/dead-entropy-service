@@ -12,7 +12,8 @@ from dead.service.auth import hash_token
 
 def _serve(port, **env):
     """Run the DEAD service under uvicorn on `port` until the test ends."""
-    env = dict(os.environ, PYTHONPATH=os.getcwd(), **env)
+    # each fixture is a first start, so no lease predates it
+    env = dict(os.environ, PYTHONPATH=os.getcwd(), DEAD_LEASE_FRESH="1", **env)
     proc = subprocess.Popen(
         [
             sys.executable,

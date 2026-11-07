@@ -135,7 +135,8 @@ class DeadClient:
         return self._get("/epoch_key", params, 1.0)
 
     def epoch_keys(self, scope: str, start: int, end: int) -> dict:
-        return self._get("/epoch_keys", {"scope": scope, "start": start, "end": end}, 2.0)
+        # 1.5 s so one draw (keys, then entropy) fits dead.coord.params.MAX_POLL_GAP_S.
+        return self._get("/epoch_keys", {"scope": scope, "start": start, "end": end}, 1.5)
 
     def lease_acquire(self, scope: str, lanes: int, fp: Optional[str] = None) -> dict:
         params: dict = dict(scope=scope, lanes=lanes)
@@ -143,10 +144,14 @@ class DeadClient:
             params["fp"] = fp
         return self._lease_post("/lane_lease", params)
 
-    def lease_renew(self, scope: str, lane: int, token: str, counter: int, fp: Optional[str] = None) -> dict:
+    def lease_renew(
+        self, scope: str, lane: int, token: str, counter: int, fp: Optional[str] = None, lanes: Optional[int] = None
+    ) -> dict:
         params: dict = dict(scope=scope, lane=lane, token=token, counter=counter)
         if fp is not None:
             params["fp"] = fp
+        if lanes is not None:
+            params["lanes"] = lanes
         return self._lease_post("/lane_lease/renew", params)
 
     def lease_release(self, scope: str, lane: int, token: str, counter: int) -> dict:
@@ -185,8 +190,8 @@ class LocalDead:
     def lease_acquire(self, scope, lanes, fp=None):
         return self._lease(self.table.acquire, scope, lanes, fp=fp)
 
-    def lease_renew(self, scope, lane, token, counter, fp=None):
-        return self._lease(self.table.renew, scope, lane, token, counter, fp=fp)
+    def lease_renew(self, scope, lane, token, counter, fp=None, lanes=None):
+        return self._lease(self.table.renew, scope, lane, token, counter, fp=fp, lanes=lanes)
 
     def lease_release(self, scope, lane, token, counter):
         return self._lease(self.table.release, scope, lane, token, counter)

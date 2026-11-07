@@ -168,7 +168,9 @@ class LaneLease:
             return
         self.counter += 1  # every attempt, so a lost response is never re-sent
         try:
-            grant = self.transport.lease_renew(self.scope, self.lane, self.token, self.counter, fp=self._fp(now))
+            grant = self.transport.lease_renew(
+                self.scope, self.lane, self.token, self.counter, fp=self._fp(now), lanes=self.lanes
+            )
         except LeaseConflict as e:
             self._drop(holders, now, f"lease {e.reason}")
             if self.on_fork is not None and e.reason in ("forked", "lost"):

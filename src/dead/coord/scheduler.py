@@ -9,7 +9,7 @@ import threading
 import time
 from typing import Callable, Dict, List, Optional, Tuple
 
-from dead.coord.params import MAX_POLL_GAP_S, WAKE_CAP_S
+from dead.coord.params import MAX_POLL_GAP_S, POLL_BUDGET_S, WAKE_CAP_S
 from dead.coord.pool import CoordinatedPool, Holder
 
 logger = logging.getLogger(__name__)
@@ -73,6 +73,10 @@ class JitteredScheduler:
         # lane quarantine must cover (dead.coord.params.max_gap_s).
         self.jitter_s = jitter_s
         self.holder_jitter: Dict[str, float] = {}
+        self._resume_holder = 0
+        # Wall clock while the scheduler runs for real, so _guard can check
+        # lane safety after a DEAD call; None in simulations.
+        self._guard_clock: Optional[Callable[[], float]] = None
 
     def _context(self, purpose: str) -> dict:
         """
@@ -133,6 +137,7 @@ class JitteredScheduler:
             # Falls over to the OS CSPRNG with a recorded signal, as poll jitter does.
             j = self.pool.provider.get_jitter(R, jitter_fraction=1.0, **self._context(f"fire:{holder.id}")) - R
             self.holder_jitter[holder.id] = j
+            self._guard()
         return j
 
     def next_due(self) -> Optional[float]:
@@ -158,6 +163,7 @@ class JitteredScheduler:
                 # back-date the last draw, so the next one falls at a random point of the interval
                 last_item, _ = holder.history[-1]
                 holder.history[-1] = (last_item, now - offset)
+                self._guard()
             self.holder_jitter.pop(holder.id, None)
         self.restores.append((now, reason))
         if reason != "start":
@@ -222,15 +228,51 @@ class JitteredScheduler:
         `mono` is the monotonic clock read alongside `now`, for the
         clock-jump restore check.
         """
+        # On the wall clock, safety is also checked between blocking steps:
+        # with DEAD dropping packets every attempt blocks, and one check per
+        # poll let another member take an item this one still held.
+        # Simulated time does not pass inside a poll, so simulations keep the
+        # single check at the end and their results are unchanged.
+        wall = fire is None
         if fire is None:
             fire = self.fire
-        self._check_restore(now, mono)
-        if self.lease is not None:
-            self.lease.tick(now, self.holders)
-        for holder in self.holders:
-            if self._due(holder, now):
+            started = time.monotonic()
+
+            def clock() -> float:
+                return now + (time.monotonic() - started)
+
+        else:
+
+            def clock() -> float:
+                return now
+
+        outer, self._guard_clock = self._guard_clock, clock if wall else None
+        try:
+            self._guard()
+            self._check_restore(now, mono)
+            if self.lease is not None:
+                self.lease.tick(now, self.holders)
+                self._guard()
+            # A pass cut short resumes where it stopped, so a holder that always
+            # fails cannot starve the ones after it.
+            first = self._resume_holder if self._resume_holder < len(self.holders) else 0
+            self._resume_holder = 0
+            for holder in self.holders[first:] + self.holders[:first]:
+                if clock() - now >= POLL_BUDGET_S:  # _due can block too (fire jitter)
+                    self._resume_holder = self.holders.index(holder)
+                    break
+                if not self._due(holder, now):
+                    continue
                 fire(holder)
-        self.enforce_lane_safety(now)
+                self._guard()
+            self.enforce_lane_safety(clock())
+        finally:
+            self._guard_clock = outer
+
+    def _guard(self):
+        """After a step that may have blocked on DEAD: check lane safety (wall clock only)."""
+        if self._guard_clock is not None:
+            self.enforce_lane_safety(self._guard_clock())
 
     def enforce_lane_safety(self, now: float):
         """
@@ -260,10 +302,15 @@ class JitteredScheduler:
                 # what keeps a DEAD outage visible within a wake: without
                 # it, DEAD would be called only at draws, up to I + R apart.
                 # Wakes that fire nothing are not observable.
-                cap = time.time() + self.pool.provider.get_jitter(
-                    WAKE_CAP_S / 2, jitter_fraction=1.0, **self._context("poll")
-                )
-                due = self.next_due()
+                self._guard_clock = time.time
+                try:
+                    cap = time.time() + self.pool.provider.get_jitter(
+                        WAKE_CAP_S / 2, jitter_fraction=1.0, **self._context("poll")
+                    )
+                    self._guard()
+                    due = self.next_due()
+                finally:
+                    self._guard_clock = None
                 now = time.time()
                 # A holder still due after poll_once failed to draw: it retries at
                 # the next wake, as a withdrawn holder does. Sleeping until a due
