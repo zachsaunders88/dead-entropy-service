@@ -264,7 +264,12 @@ class JitteredScheduler:
                     WAKE_CAP_S / 2, jitter_fraction=1.0, **self._context("poll")
                 )
                 due = self.next_due()
-                time.sleep(max(0.0, min(cap if due is None else due, cap) - time.time()))
+                now = time.time()
+                # A holder still due after poll_once failed to draw: it retries at
+                # the next wake, as a withdrawn holder does. Sleeping until a due
+                # time already past spun against DEAD whenever DEAD failed fast.
+                wake = cap if due is None or due <= now else min(due, cap)
+                time.sleep(max(0.0, wake - now))
                 continue
             # Shared poll every U[1.0, 1.5] s (S3). A DEAD provider falls over
             # to the OS CSPRNG if DEAD is unreachable, and records it.

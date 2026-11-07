@@ -201,6 +201,37 @@ def test_per_host_scheduler_still_reports_a_lost_dead_within_a_wake():
         thread.join(timeout=3)
 
 
+def test_per_host_scheduler_retries_a_failed_host_once_per_wake():
+    # A failed draw leaves the holder's deadline in the past. The loop used to
+    # sleep until that deadline, that is not at all, and spun against a
+    # fast-failing DEAD.
+    from examples.ofrhm.pool import VIPPool as Pool
+
+    pool = Pool("10.0.1.0/28", entropy_provider=SecretsProvider())
+    host = HostRecord("h1", "host-1", "10.0.0.1", "s1", 30)
+    pool._allocate_vip(host, "10.0.1.3", time.time() - 100)  # overdue
+    attempts = []
+
+    def failing(holder, now=None):
+        attempts.append(time.time())
+        raise RuntimeError("DEAD unreachable")
+
+    scheduler = JitteredScheduler(pool, [host], jitter_s=7.5, draw=failing)
+    scheduler.holder_jitter[host.host_id] = 0.0
+    scheduler.running = True
+    thread = threading.Thread(target=scheduler._loop, daemon=True)
+    thread.start()
+    try:
+        time.sleep(2.0)
+    finally:
+        scheduler.running = False
+        thread.join(timeout=3)
+    # One attempt per wake, each wake U[0.5, 1.0] s: at most five in 2 s.
+    assert 2 <= len(attempts) <= 5
+    gaps = [b - a for a, b in zip(attempts, attempts[1:], strict=False)]
+    assert min(gaps) >= 0.45
+
+
 def test_draw_callback_acts_on_each_new_item():
     pool = CoordinatedPool([f"port-{p}" for p in range(9000, 9010)], reuse_window_s=0, provider=SecretsProvider())
     rebound = []
