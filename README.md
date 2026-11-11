@@ -17,16 +17,23 @@ The problem DEAD addresses is architectural, not cryptographic. Replicas that ea
 
 Members of one scope never hold the same item at the same time, and a failure in coordination is reported rather than absorbed. Both hold only under the following assumptions, which the library checks where it can:
 
-- Every member of a scope draws epoch keys from the same secret and uses the same pool and lane parameters. The lease authority compares the members' coordination fingerprints, and members on static lanes can pin the secret id (`pool.key_source()`), so a member that differs is caught.
-- The quarantine covers the longest gap between two draws of a holder plus twice the clock skew between members. `CoordinationParams` refuses a quarantine below the gap it is given, and `quarantine_s()` computes the smallest safe value for a schedule.
+- Every member of a scope draws epoch keys from the same secret and uses the same pool and lane parameters. Under leased lanes the lease authority compares the members' coordination fingerprints, so a member that differs is refused a lane. Members on static lanes can pin the secret id (`CoordinationParams(secret_id=...)`), but nothing compares their pools or parameters.
+- The quarantine covers the longest gap between two draws of a holder plus twice the clock skew between members. `CoordinationParams` refuses a quarantine below the gap it is given, `JitteredScheduler` refuses one that does not cover its own schedule, and `quarantine_s()` computes the smallest safe value.
 - The drift window mixes the pool (`W·S ≥ n ln n`); the default number of swaps per epoch is the smallest value that does.
 - A scope has one lease authority, so leased lanes are handed out by a single DEAD instance.
 
-DEAD does not protect a deployment whose epoch secret leaks, since anyone holding it can compute every lane. For the same reason, once `DEAD_TOKENS_FILE` is set, the service serves a scope's keys and leases only to a bearer token issued for that scope; without the file, authentication is off and `/health` carries the warning `auth_off`.
+DEAD does not protect a deployment whose epoch secret leaks, since anyone holding it can compute every lane. For the same reason, once `DEAD_TOKENS_FILE` is set, the service serves a scope's keys and leases only to a bearer token issued for that scope; without the file, authentication is off and `/health` carries the warning `auth_off`. The [threat model](docs/threat-model.md) lists every assumption, says which ones the library checks, and covers what DEAD does not protect against.
+
+## Documentation
+
+- [Concepts](docs/concepts.md): scopes, epochs and lanes, and how each part keeps members from colliding.
+- [Threat model](docs/threat-model.md): what DEAD protects against, under which assumptions, and what it leaves to the deployment.
+- [Operations](docs/operations.md): configuration, tokens, TLS, endpoints, metrics and sizing a scope.
+- [Architecture](docs/architecture.md): the modules, how they interact, and how they map to the research code.
 
 ## Install
 
-Python 3.11 or later.
+Python 3.11 or newer.
 
 ```sh
 pip install -e ".[service,client]"   # the service and the HTTP client
@@ -39,13 +46,13 @@ pip install -e ".[dev]"              # everything, plus the test and lint tools
 DEAD_EPOCH_SECRET=<hex, 16 bytes or more> DEAD_EPOCH_LENGTH_S=30 dead-service --port 8000
 ```
 
-Instances that share `DEAD_EPOCH_SECRET` serve the same epoch keys; without it, each instance draws its own secret, which suits a single instance only. `python -m dead.service.epochs --secret-id <hex>` prints the secret's id, which members can pin to detect a DEAD started with a different secret. Lease timing comes from `DEAD_LEASE_TTL_S` (default 90) and `DEAD_LEASE_STALE_S` (default 10). A restarted service has lost its lease table while members may still hold their lanes, so for `DEAD_LEASE_TTL_S` seconds after starting it refuses new leases and returns each lane to the first member that renews it. Set `DEAD_LEASE_FRESH=1` only on a first start, when no member holds a lease yet.
+Instances that share `DEAD_EPOCH_SECRET` serve the same epoch keys; without it, each instance draws its own secret, which suits a single instance only. `python -m dead.service.epochs --secret-id <hex>` prints the secret's id, which members can pin (`CoordinationParams(secret_id=...)`) to detect a DEAD started with a different secret. Lease timing comes from `DEAD_LEASE_TTL_S` (default 90) and `DEAD_LEASE_STALE_S` (default 10). A restarted service has lost its lease table while members may still hold their lanes, so for `DEAD_LEASE_TTL_S` seconds after starting it refuses new leases and returns each lane to the first member that renews it. Set `DEAD_LEASE_FRESH=1` only on a first start, when no member holds a lease yet.
 
 The service answers on `/health`, `/status`, `/metrics`, `/entropy`, `/entropy_int`, `/epoch_key`, `/epoch_keys` and `/lane_lease` (with `/renew` and `/release`).
 
 ### Authentication and TLS
 
-Each line of the tokens file names a scope and the SHA-256 hash of a token, so reading the file gives no token away, and `dead token <scope>` generates a token together with the line to add. Epoch keys and leases need a token for their scope, while any listed token may draw entropy; scope `*` covers every scope and `/metrics`. `/health` and `/status` stay open for probes. Members send the token in `DEAD_TOKEN` (or pass `DeadClient(url, token=...)`), and the member's health reports a refused token in the same way as an unreachable DEAD.
+Each line of the tokens file names a scope and the SHA-256 hash of a token, so reading the file gives no token away, and `dead token <scope>` generates a token together with the line to add. Epoch keys and leases need a token for their scope, while any listed token may draw entropy; scope `*` covers every scope and `/metrics`. `/health` and `/status` remain open for probes. Members send the token in `DEAD_TOKEN` (or pass `DeadClient(url, token=...)`), and the member's health reports a refused token in the same way as an unreachable DEAD.
 
 `dead-service --ssl-certfile cert.pem --ssl-keyfile key.pem` serves HTTPS. Adding `--ssl-ca-certs ca.pem` requires every client to present a certificate signed by that CA (mTLS), and members then pass `verify=` and `cert=` to `DeadClient`. TLS can equally be terminated at a reverse proxy in front of the service.
 
@@ -131,7 +138,7 @@ The same simulator is available as `dead.sim.FleetSim`, configured by `SimConfig
 | `demo/` | Compose demo with fault injection, and its observer |
 | `Dockerfile` | The service image (default target) and the demo image |
 | `tests/test_golden.py` | Pins the behaviour of v2.0 as imported; a refactor must leave it unchanged |
-| `docs/` | Component map |
+| `docs/` | Concepts, threat model, operations, architecture |
 
 ## Development
 
