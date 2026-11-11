@@ -94,9 +94,9 @@ class DeadClient:
         except Exception as e:
             raise DeadUnavailable(str(e)) from e
 
-    def _lease_post(self, path: str, params: dict) -> dict:
+    def _lease_post(self, path: str, params: dict, proof: Optional[dict] = None) -> dict:
         try:
-            resp = self.session.post(f"{self.server_url}{path}", params=params, timeout=2.0)
+            resp = self.session.post(f"{self.server_url}{path}", params=params, json=proof, timeout=2.0)
         except Exception as e:
             raise DeadUnavailable(f"DEAD lease service unavailable: {e}") from e
         self._check_auth(resp)
@@ -147,15 +147,15 @@ class DeadClient:
     def lease_renew(
         self, scope: str, lane: int, token: str, counter: int, fp: Optional[str] = None, lanes: Optional[int] = None
     ) -> dict:
-        params: dict = dict(scope=scope, lane=lane, token=token, counter=counter)
+        params: dict = dict(scope=scope, lane=lane)
         if fp is not None:
             params["fp"] = fp
         if lanes is not None:
             params["lanes"] = lanes
-        return self._lease_post("/lane_lease/renew", params)
+        return self._lease_post("/lane_lease/renew", params, dict(token=token, counter=counter))
 
     def lease_release(self, scope: str, lane: int, token: str, counter: int) -> dict:
-        return self._lease_post("/lane_lease/release", dict(scope=scope, lane=lane, token=token, counter=counter))
+        return self._lease_post("/lane_lease/release", dict(scope=scope, lane=lane), dict(token=token, counter=counter))
 
 
 class LocalDead:

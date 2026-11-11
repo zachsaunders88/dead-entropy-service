@@ -26,9 +26,9 @@ def test_metrics_count_keys_leases_and_conflicts(monkeypatch):
         c.get("/epoch_key", params=dict(scope="b"))
         grant = c.post("/lane_lease", params=dict(scope="a", lanes=1)).json()
         c.post("/lane_lease", params=dict(scope="a", lanes=1))  # full
-        renew = dict(scope="a", lane=0, token=grant["token"], counter=1)
-        c.post("/lane_lease/renew", params=renew)
-        c.post("/lane_lease/renew", params=renew)  # replayed counter: forked
+        at, proof = dict(scope="a", lane=0), dict(token=grant["token"], counter=1)
+        c.post("/lane_lease/renew", params=at, json=proof)
+        c.post("/lane_lease/renew", params=at, json=proof)  # replayed counter: forked
         m = _scrape(c)
     assert m[("dead_key_requests_total", (("endpoint", "epoch_key"), ("scope", "a")))] == 1
     assert m[("dead_key_requests_total", (("endpoint", "epoch_keys"), ("scope", "a")))] == 1

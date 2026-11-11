@@ -30,15 +30,23 @@ from typing import Optional
 from fastapi import FastAPI, Header
 from fastapi.responses import JSONResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST
+from pydantic import BaseModel
 
 from .auth import ANY_SCOPE, Tokens
 from .emn import EntropyMixingNetwork
 from .epochs import EpochKeyService, HashChainKeySchedule, HMACKeySchedule, KeySchedule
-from .leases import LaneLeaseTable, LeaseError
+from .leases import LaneLeaseTable, LeaseError, LeaseStore
 from .metrics import Metrics
 from .reseeder import Reseeder
 
 logger = logging.getLogger("dead.server")
+
+
+class LeaseProof(BaseModel):
+    """A lease's token and counter. Sent in the body, so the token stays out of URLs and access logs."""
+
+    token: str
+    counter: int
 
 
 def dead_health(reseeder, epoch_service, now: float, auth_on: bool = True) -> dict:
@@ -95,8 +103,12 @@ def _build_epoch_service() -> EpochKeyService:
     return EpochKeyService(schedule, epoch_length_s=length, secret_source=source)
 
 
-def create_app() -> FastAPI:
-    """Build the service. Nothing runs until startup, the reseeder starts in the lifespan."""
+def create_app(lease_store: Optional[LeaseStore] = None) -> FastAPI:
+    """
+    Build the service. Nothing runs until startup, the reseeder starts in the lifespan.
+    lease_store holds the lease table (leases.LeaseStore); the default keeps it in this
+    process. To use another, run the app yourself, e.g. uvicorn.run(create_app(store)).
+    """
     emn = EntropyMixingNetwork()
 
     def _emn_bytes(n: int, context: Optional[str] = None) -> bytes:
@@ -151,6 +163,7 @@ def create_app() -> FastAPI:
         stale_s=float(os.environ.get("DEAD_LEASE_STALE_S", "10")),
         fresh=os.environ.get("DEAD_LEASE_FRESH", "0") == "1",
         started_at=time.time(),
+        store=lease_store,
     )
 
     metrics = Metrics(reseeder)
@@ -301,23 +314,22 @@ def create_app() -> FastAPI:
 
     @app.post("/lane_lease/renew")
     def lane_lease_renew(
+        proof: LeaseProof,
         scope: str,
         lane: int,
-        token: str,
-        counter: int,
         fp: Optional[str] = None,
         lanes: Optional[int] = None,
         authorization: Optional[str] = Header(None),
     ):
         """Extend a lease. A counter not above the last one seen revokes it (clone)."""
-        return _lease_call(authorization, lease_table.renew, scope, lane, token, counter, fp=fp, lanes=lanes)
+        return _lease_call(
+            authorization, lease_table.renew, scope, lane, proof.token, proof.counter, fp=fp, lanes=lanes
+        )
 
     @app.post("/lane_lease/release")
-    def lane_lease_release(
-        scope: str, lane: int, token: str, counter: int, authorization: Optional[str] = Header(None)
-    ):
+    def lane_lease_release(proof: LeaseProof, scope: str, lane: int, authorization: Optional[str] = Header(None)):
         """Give a lane back after withdrawing every holder in it."""
-        return _lease_call(authorization, lease_table.release, scope, lane, token, counter)
+        return _lease_call(authorization, lease_table.release, scope, lane, proof.token, proof.counter)
 
     return app
 

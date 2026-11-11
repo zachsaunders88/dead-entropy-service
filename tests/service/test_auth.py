@@ -55,13 +55,14 @@ def test_leases_need_the_scope_token_and_entropy_any_token(tokens_file, monkeypa
         assert c.post("/lane_lease", params=lease).status_code == 401
         assert c.post("/lane_lease", params=lease, headers=_bearer(OTHER)).status_code == 403
         grant = c.post("/lane_lease", params=lease, headers=_bearer(AUDIT)).json()
-        renew = dict(scope="audit", lane=grant["lane"], token=grant["token"], counter=1)
+        at = dict(scope="audit", lane=grant["lane"])
+        proof = dict(token=grant["token"], counter=1)
         # a lease token is not a bearer token
-        assert c.post("/lane_lease/renew", params=renew, headers=_bearer(OTHER)).status_code == 403
-        assert c.post("/lane_lease/renew", params=renew, headers=_bearer(AUDIT)).status_code == 200
-        renew["counter"] = 2
-        assert c.post("/lane_lease/release", params=renew).status_code == 401
-        assert c.post("/lane_lease/release", params=renew, headers=_bearer(AUDIT)).json()["released"]
+        assert c.post("/lane_lease/renew", params=at, json=proof, headers=_bearer(OTHER)).status_code == 403
+        assert c.post("/lane_lease/renew", params=at, json=proof, headers=_bearer(AUDIT)).status_code == 200
+        proof["counter"] = 2
+        assert c.post("/lane_lease/release", params=at, json=proof).status_code == 401
+        assert c.post("/lane_lease/release", params=at, json=proof, headers=_bearer(AUDIT)).json()["released"]
         assert c.get("/entropy", params=dict(n=8)).status_code == 401
         assert c.get("/entropy_int", headers=_bearer("nope")).status_code == 401
         assert c.get("/entropy", params=dict(n=8), headers=_bearer(OTHER)).status_code == 200
