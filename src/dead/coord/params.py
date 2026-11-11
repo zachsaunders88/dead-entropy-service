@@ -3,6 +3,7 @@
 import hashlib
 import json
 import math
+import re
 from dataclasses import dataclass, replace
 from typing import Iterable, Optional
 
@@ -24,6 +25,9 @@ WAKE_CAP_S = 1.0
 # lease's stale_s (10 s by default) covers.
 POLL_BUDGET_S = 1.0
 
+# JitteredScheduler's default firing jitter R, as a fraction of the interval.
+DEFAULT_JITTER_FRACTION = 0.25
+
 MAX_QUARANTINE_EPOCHS = 64
 MAX_WINDOW_EPOCHS = MAX_KEY_SPAN - 66  # leaves room for the quarantine lookback in one key batch
 
@@ -41,6 +45,10 @@ class CoordinationParams:
                      costs lane capacity to quarantine without lowering exposure much
     max_gap_s        longest gap between two draws of a holder, if known; a quarantine
                      below it is refused. Not part of the fingerprint.
+    secret_id        id of the epoch secret every member should use, if pinned
+                     (python -m dead.service.epochs --secret-id <hex>). Keys from
+                     another secret are a coordination split. Not part of the
+                     fingerprint, which already has the key source.
     """
 
     lane_count: int
@@ -49,6 +57,7 @@ class CoordinationParams:
     window_epochs: int = 120
     swaps_per_epoch: Optional[float] = None
     max_gap_s: Optional[float] = None
+    secret_id: Optional[str] = None
 
     @staticmethod
     def mixing_floor(pool_size: int) -> float:
@@ -77,9 +86,14 @@ class CoordinationParams:
                 f"swaps_per_epoch * window_epochs = {swaps * self.window_epochs:.0f} does not mix "
                 f"a pool of {pool_size} (needs at least {math.ceil(floor)})"
             )
+        secret = self.secret_id
+        if secret is not None:
+            secret = secret.strip().lower()
+            if not re.fullmatch("[0-9a-f]{16}", secret):
+                raise ValueError(f"secret_id must be 16 hex digits, got {self.secret_id!r}")
         if not 1 <= self.lane_count <= pool_size:
             raise ValueError(f"lane_count must be in 1..{pool_size}")
-        return replace(self, swaps_per_epoch=swaps)
+        return replace(self, swaps_per_epoch=swaps, secret_id=secret)
 
     def fingerprint(self, key_source: Optional[str], items: Iterable[str]) -> str:
         """

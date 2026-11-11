@@ -135,6 +135,13 @@ class CoordinatedPool:
                 raise CoordinationSplit(
                     f"epoch_length_s {self.epoch_length_s} differs from DEAD's {dead_length}; epochs would not line up"
                 )
+            pinned = self.params.secret_id
+            if pinned is not None:
+                source = self.key_source()
+                if source is None:
+                    raise CoordinationSplit(f"secret id {pinned} is pinned but the provider reports no key source")
+                if source.split(":", 1)[-1] != pinned:
+                    raise CoordinationSplit(f"DEAD serves keys from secret {source}, not the pinned {pinned}")
         except CoordinationSplit as e:
             self.coordination_split = str(e)
             logger.critical("Lane coordination split, refusing allocation: %s", e)

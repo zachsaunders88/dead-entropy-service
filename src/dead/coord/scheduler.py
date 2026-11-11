@@ -9,7 +9,7 @@ import threading
 import time
 from typing import Callable, Dict, List, Optional, Tuple
 
-from dead.coord.params import MAX_POLL_GAP_S, POLL_BUDGET_S, WAKE_CAP_S
+from dead.coord.params import DEFAULT_JITTER_FRACTION, MAX_POLL_GAP_S, POLL_BUDGET_S, WAKE_CAP_S, max_gap_s
 from dead.coord.pool import CoordinatedPool, Holder
 
 logger = logging.getLogger(__name__)
@@ -60,7 +60,7 @@ class JitteredScheduler:
         self._last_clocks: Optional[Tuple[float, float]] = None
         self.pending_restore: Optional[str] = None
         self.restores: List[Tuple[float, str]] = []
-        # Firing times (S3). None: the legacy shared poll, every due holder
+        # Firing times (S3). 0: the legacy shared poll, every due holder
         # fires at the first poll after last + I. All holders of a member then
         # share one poll process, and since each deadline restarts from the
         # poll it fired at, holders that once fire together stay together: the
@@ -70,8 +70,19 @@ class JitteredScheduler:
         # DEAD per draw, and _loop sleeps until the next such time (at most
         # WAKE_CAP_S, so leases and withdrawal keep their cadence). The
         # longest gap between draws is then I + R plus one wake, which the
-        # lane quarantine must cover (dead.coord.params.max_gap_s).
+        # lane quarantine must cover (dead.coord.params.max_gap_s). None
+        # picks R = DEFAULT_JITTER_FRACTION of the longest interval.
+        if jitter_s is None:
+            jitter_s = DEFAULT_JITTER_FRACTION * max((h.interval_s for h in holders), default=0.0)
         self.jitter_s = jitter_s
+        self._check_quarantine()
+        # A fork or loss of the lease means this member may be a clone, so redraw
+        # its deadlines (S4c), unless the caller set on_fork. One a scheduler set
+        # is replaced, so a rebuilt scheduler (or a copied lease) gets it.
+        if lease is not None:
+            current = getattr(lease, "on_fork", False)
+            if current is None or isinstance(getattr(current, "__self__", None), JitteredScheduler):
+                lease.on_fork = self._lease_forked
         self.holder_jitter: Dict[str, float] = {}
         self._resume_holder = 0
         # Wall clock while the scheduler runs for real, so _guard can check
@@ -195,7 +206,22 @@ class JitteredScheduler:
             else:
                 logger.critical(f"Restore ({reason}) could not redraw deadlines: {e}")
 
+    def _check_quarantine(self):
+        if getattr(self.pool, "lanes", None) is None or not self.holders:
+            return  # an unconfigured pool has no lanes to protect; start() checks again
+        gap = max_gap_s(max(h.interval_s for h in self.holders), self.jitter_s, self.poll_gap_s)
+        if self.pool.quarantine_s < gap:
+            raise ValueError(
+                f"pool quarantine_s {self.pool.quarantine_s} is below the longest gap between draws {gap:.2f} "
+                f"(interval, jitter_s {self.jitter_s}, one poll): an item could reach a new lane while its "
+                "old holder still has it"
+            )
+
+    def _lease_forked(self, now: float, reason: str):
+        self.request_restore(reason)
+
     def start(self):
+        self._check_quarantine()
         # Raises if DEAD stays unreachable; the scheduler then never
         # starts (fail loud), rather than drawing a clone-shared offset.
         self.on_restore(time.time(), "start")

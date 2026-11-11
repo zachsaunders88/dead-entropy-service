@@ -226,6 +226,6 @@ if __name__ == "__main__":
         "--secret-id",
         metavar="HEX",
         required=True,
-        help="print the public id of this epoch secret (for expected_secret_id)",
+        help="print the public id of this epoch secret (for CoordinationParams.secret_id)",
     )
     print(secret_id(bytes.fromhex(parser.parse_args().secret_id)))

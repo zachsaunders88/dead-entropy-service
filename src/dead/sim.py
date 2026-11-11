@@ -210,11 +210,14 @@ class SimMember:
             lease=self.lease,
             withdraw_unsafe=self.sim.withdraw,
             poll_gap_s=cfg.poll_gap,
-            jitter_s=cfg.jitter or None,
+            jitter_s=cfg.jitter,
             restore_jump_s=cfg.restore_jump,
         )
-        if self.lease is not None and self.sim.restore_signal == "lease":
-            self.lease.on_fork = lambda now, reason: self.scheduler.request_restore(reason)
+        if self.lease is not None:
+            # the scheduler wires on_fork by default; each restore_signal isolates one trigger
+            self.lease.on_fork = None
+            if self.sim.restore_signal == "lease":
+                self.lease.on_fork = lambda now, reason: self.scheduler.request_restore(reason)
 
     def next_poll_gap(self) -> float:
         cfg = self.sim.config

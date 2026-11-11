@@ -80,7 +80,7 @@ def test_host_is_withdrawn_before_its_address_can_be_taken_and_restored_after():
     get_keys = provider.get_epoch_keys
     health = Health()
     host = HostRecord("h1", "host-1", "10.0.0.1", "s1", 30)
-    scheduler = JitteredScheduler(pool, [host], health=health)
+    scheduler = JitteredScheduler(pool, [host], health=health, jitter_s=0)
     poll = lambda t: scheduler.poll_once(t, fire=lambda h: scheduler.fire_at(h, t))
 
     poll(3_000.0)  # epoch 100
@@ -109,7 +109,7 @@ def _running_scheduler(seed=0):
     pool = VIPPool("10.0.1.0/28", entropy_provider=_KeyProvider(HMACKeySchedule(SECRET), seed))
     host = HostRecord("h1", "host-1", "10.0.0.1", "s1", 30)
     pool._allocate_vip(host, "10.0.1.3", 1_000.0)
-    return JitteredScheduler(pool, [host])
+    return JitteredScheduler(pool, [host], jitter_s=0)
 
 
 def _first_fire(scheduler, start):
@@ -173,7 +173,7 @@ class _BlockingDead:
 
 
 def _overdue_fleet(at):
-    pool = _fleet(3, epoch_length_s=30.0, quarantine_s=33.5)[0]
+    pool = _fleet(3, epoch_length_s=30.0, quarantine_s=41.0)[0]  # covers jitter_s 7.5
     hosts = [HostRecord(f"h{j}", f"host-{j}", f"10.0.0.{j + 1}", "s1", 30) for j in range(6)]
     for j, h in enumerate(hosts):
         pool._allocate_vip(h, f"10.0.1.{j + 1}", at)
@@ -192,7 +192,7 @@ def test_withdrawal_is_not_starved_by_blocking_dead_calls():
     t0 = time.time()
     pool, hosts, victim, deadline, withdrawn_at = _overdue_fleet(t0 - 100)  # all overdue
     dead = _BlockingDead(block_s=0.8)
-    scheduler = JitteredScheduler(pool, hosts, health=Health(), draw=dead)
+    scheduler = JitteredScheduler(pool, hosts, health=Health(), draw=dead, jitter_s=0)
 
     scheduler.poll_once(t0)
     took = time.time() - t0
@@ -306,10 +306,66 @@ def test_draw_callback_acts_on_each_new_item():
         return item
 
     holders = [Holder("listener-a", 5), Holder("listener-b", 5)]
-    scheduler = JitteredScheduler(pool, holders, draw=draw)
+    scheduler = JitteredScheduler(pool, holders, draw=draw, jitter_s=0)
     scheduler.poll_once(100.0, fire=lambda h: scheduler.fire_at(h, 100.0))
     assert [h for h, _ in rebound] == ["listener-a", "listener-b"]
     scheduler.poll_once(103.0, fire=lambda h: scheduler.fire_at(h, 103.0))  # not due yet
     assert len(rebound) == 2
     scheduler.poll_once(105.0, fire=lambda h: scheduler.fire_at(h, 105.0))
     assert len(rebound) == 4 and all(h.item == item for h, (_, item) in zip(holders, rebound[2:], strict=True))
+
+
+def test_scheduler_redraws_deadlines_on_a_lease_fork_by_default():
+    pool = _leased_pool(1)
+    lease = LaneLease(LocalDead(LaneLeaseTable(), _Clock(0.0)), pool)
+    scheduler = JitteredScheduler(pool, [_host(0)], lease=lease, jitter_s=0)
+    lease.on_fork(5.0, "lease_forked")
+    assert scheduler.pending_restore == "lease_forked"
+
+
+def test_scheduler_keeps_an_on_fork_the_caller_set():
+    pool = _leased_pool(1)
+
+    def mine(now, reason):
+        pass
+
+    lease = LaneLease(LocalDead(LaneLeaseTable(), _Clock(0.0)), pool, on_fork=mine)
+    JitteredScheduler(pool, [_host(0)], lease=lease, jitter_s=0)
+    assert lease.on_fork is mine
+
+
+def test_default_jitter_is_a_quarter_of_the_longest_interval():
+    pool = CoordinatedPool(["a", "b", "c"])
+    assert JitteredScheduler(pool, [Holder("x", 20), Holder("y", 40)]).jitter_s == 10.0
+    assert JitteredScheduler(pool, [Holder("x", 20)], jitter_s=0).jitter_s == 0
+
+
+def test_quarantine_below_the_longest_gap_is_refused():
+    pool = _fleet(3, epoch_length_s=30.0, quarantine_s=33.5)[0]
+    host = HostRecord("h1", "host-1", "10.0.0.1", "s1", 30)
+    with pytest.raises(ValueError, match="below the longest gap"):
+        JitteredScheduler(pool, [host])  # default jitter 7.5: 30 + 7.5 + one poll
+    JitteredScheduler(pool, [host], jitter_s=0)  # shared poll: 30 + one poll fits
+
+
+def test_a_rebuilt_scheduler_takes_over_the_fork_trigger():
+    pool = _leased_pool(1)
+    lease = LaneLease(LocalDead(LaneLeaseTable(), _Clock(0.0)), pool)
+    old = JitteredScheduler(pool, [_host(0)], lease=lease, jitter_s=0)
+    new = JitteredScheduler(pool, [_host(0)], lease=lease, jitter_s=0)
+    lease.on_fork(5.0, "lease_forked")
+    assert new.pending_restore == "lease_forked" and old.pending_restore is None
+
+
+def test_quarantine_check_covers_leased_pools_and_pools_configured_late():
+    from dead.coord.params import CoordinationParams
+
+    host = HostRecord("h1", "host-1", "10.0.0.1", "s1", 30)
+    with pytest.raises(ValueError, match="below the longest gap"):
+        JitteredScheduler(_leased_pool(1), [host])  # leased, quarantine 33.5 against 40
+    pool = CoordinatedPool([f"unit-{i}" for i in range(12)], provider=_KeyProvider(HMACKeySchedule(SECRET), 0))
+    pool.scope = "late"
+    scheduler = JitteredScheduler(pool, [Holder("x", 30)])  # no lanes yet: nothing to check
+    pool.configure(CoordinationParams(lane_count=1, epoch_length_s=30.0, quarantine_s=33.5), leased=True)
+    with pytest.raises(ValueError, match="below the longest gap"):
+        scheduler.start()

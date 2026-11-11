@@ -101,10 +101,8 @@ def init_controller(cfg_path: str):
         startup_timeout_s=config.controller.vip.startup_timeout_s,
         jitter_s=mutation_jitter_s(config.controller.vip),
     )
-    # Restore triggers beyond the scheduler's own clock-jump check: lease fork
-    # detection (backstop), SIGUSR1 and POST /restore for platform restore hooks.
-    if lease is not None:
-        lease.on_fork = lambda now, reason: scheduler.request_restore(reason)
+    # Restore triggers beyond the scheduler's own (clock jump, lease fork):
+    # SIGUSR1 and POST /restore for platform restore hooks.
     if threading.current_thread() is threading.main_thread():
         signal.signal(signal.SIGUSR1, lambda signum, frame: scheduler.request_restore("hook"))
     scheduler.start()
