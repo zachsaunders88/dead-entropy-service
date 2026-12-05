@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "dead-entropy-service"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Coordinated, unpredictable randomness for replicated systems (DEAD v2.0)"
 requires-python = ">=3.11"
 license = "Apache-2.0"

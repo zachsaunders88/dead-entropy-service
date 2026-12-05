@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the paper below."
+title: "dead-entropy-service: Dedicated Entropy Assurance Daemon (DEAD v2.0)"
+type: software
+authors:
+  - family-names: Saunders
+    given-names: Zachary
+    affiliation: University of Auckland
+version: 0.1.0
+date-released: 2026-12-06
+license: Apache-2.0
+repository-code: "https://github.com/zachsaunders88/dead-entropy-service"
+abstract: "Coordinated, unpredictable randomness for replicated systems."
+preferred-citation:
+  type: conference-paper
+  title: "Strong Entropy, Weak Guarantees: Governance Failures in Distributed Moving Target Defence"
+  authors:
+    - family-names: Saunders
+      given-names: Zachary
+    - family-names: Mahanti
+      given-names: Aniket
+    - family-names: Liu
+      given-names: Ying Ying
+    - family-names: Thulasiraman
+      given-names: Parimala
+  collection-title: "Computer Security – ESORICS 2026"
+  collection-type: proceedings
+  conference:
+    name: ESORICS 2026
+  publisher:
+    name: Springer
+    city: Cham
+  volume: 16970
+  start: 670
+  end: 689
+  year: 2026
+  doi: 10.1007/978-3-032-38702-8_33
