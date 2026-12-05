@@ -5,6 +5,8 @@
   </picture>
 </p>
 
+<p align="center"><a href="https://doi.org/10.5281/zenodo.24862223"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.24862223.svg" alt="DOI"></a></p>
+
 <p align="center"><b>Dedicated Entropy Assurance Daemon:</b> coordinated, unpredictable randomness for replicated systems.</p>
 
 DEAD lets the replicas of a service make random choices from a shared pool without choosing the same thing at the same time, without becoming predictable to an outsider, and without degrading silently when the randomness behind those choices fails. A replica (a *member*) draws *items* from the pool for its *holders*: virtual IP addresses for hosts in a moving target defence, sites for inspection teams, ports for listeners, or units of work for workers.
