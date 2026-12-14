@@ -79,6 +79,7 @@ class VIPPool(CoordinatedPool):
         window_epochs: int = 120,
         leased: bool = False,
         max_mutation_gap_s: Optional[float] = None,
+        max_clock_skew_s: float = 0.0,
     ):
         """configure() with the parameters spelled out; see CoordinationParams."""
         self.configure(
@@ -89,6 +90,7 @@ class VIPPool(CoordinatedPool):
                 window_epochs=window_epochs,
                 swaps_per_epoch=swaps_per_epoch,
                 max_gap_s=max_mutation_gap_s,
+                max_skew_s=max_clock_skew_s,
             ),
             leased=leased,
         )

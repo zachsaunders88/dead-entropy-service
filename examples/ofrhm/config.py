@@ -38,7 +38,7 @@ class VIPConfig(BaseModel):
         description="Mean lane transpositions per epoch (may be fractional); default is the smallest value that mixes the pool within the window",
     )
     drift_window_epochs: int = Field(120, description="Epoch keys that determine the lane partition")
-    max_clock_skew_s: float = Field(0.5, description="Largest clock offset between replicas")
+    max_clock_skew_s: float = Field(0.5, description="Largest offset of a replica's clock from true time")
     quarantine_s: Optional[float] = Field(
         None, description="Hold-off for addresses entering a lane; default derived from the mutation interval"
     )

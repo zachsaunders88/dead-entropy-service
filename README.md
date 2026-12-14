@@ -13,7 +13,7 @@ DEAD lets the replicas of a service make random choices from a shared pool witho
 
 The problem DEAD addresses is architectural, not cryptographic. Replicas that each draw from a strong generator still collide when they share a pool, still fire on a schedule an observer can learn, and still fall back to a weak generator without anyone noticing. The ESORICS paper shows these failures in OpenFlow Random Host Mutation (OF-RHM) with a cryptographically secure generator on every replica (see [Background](#background)). DEAD partitions the pool into drifting lanes derived from shared epoch keys, so each member draws only inside its own lane and takes its timing from DEAD. A member that can no longer show an item to be safe withdraws the holder from it.
 
-> **Status.** Version `0.1.0`, which implements DEAD v2.0, the version prepared for the journal extension of the ESORICS 2026 paper (see [Background](#background)). The API may still change while the version stays below 1.0. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+> **Status.** Version `0.1.1`, which implements DEAD v2.0, the version prepared for the journal extension of the ESORICS 2026 paper (see [Background](#background)). The API may still change while the version stays below 1.0. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## What it guarantees, and under which assumptions
 
@@ -23,7 +23,7 @@ Members of one scope never hold the same item at the same time, and a failure in
 - The quarantine covers the longest gap between two draws of a holder plus twice the skew, the largest offset of any member's clock from true time. `CoordinationParams` refuses a quarantine below the gap it is given, `JitteredScheduler` refuses one that does not cover its own schedule, and `quarantine_s()` computes the smallest safe value.
 - The drift window mixes the pool (`W·S ≥ n ln n`); the default number of swaps per epoch is the smallest value that does.
 - A scope has one lease authority, so leased lanes are handed out by a single DEAD instance.
-- No scheduler step takes longer than the poll gap minus twice the skew, since withdrawal makes no allowance for skew. Nothing checks this (see the [threat model](docs/threat-model.md)).
+- `CoordinationParams.max_skew_s` is at least the real skew. Withdrawal comes forward by twice it, so an item's old owner lets go before its new owner can take it. The default of 0 suits members that share one clock. Nothing measures the skew (see the [threat model](docs/threat-model.md)).
 
 DEAD does not protect a deployment whose epoch secret leaks, since anyone holding it can compute every lane. For the same reason, once `DEAD_TOKENS_FILE` is set, the service serves a scope's keys and leases only to a bearer token issued for that scope; without the file, authentication is off and `/health` carries the warning `auth_off`. The [threat model](docs/threat-model.md) lists every assumption, says which ones the library checks, and covers what DEAD does not protect against.
 

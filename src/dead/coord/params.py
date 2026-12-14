@@ -45,6 +45,8 @@ class CoordinationParams:
                      costs lane capacity to quarantine without lowering exposure much
     max_gap_s        longest gap between two draws of a holder, if known; a quarantine
                      below it is refused. Not part of the fingerprint.
+    max_skew_s       largest offset of any member's clock from true time; safe_until
+                     comes forward by twice it. Not part of the fingerprint.
     secret_id        id of the epoch secret every member should use, if pinned
                      (python -m dead.service.epochs --secret-id <hex>). Keys from
                      another secret are a coordination split. Not part of the
@@ -58,6 +60,7 @@ class CoordinationParams:
     swaps_per_epoch: Optional[float] = None
     max_gap_s: Optional[float] = None
     secret_id: Optional[str] = None
+    max_skew_s: float = 0.0
 
     @staticmethod
     def mixing_floor(pool_size: int) -> float:
@@ -70,11 +73,14 @@ class CoordinationParams:
             raise ValueError("epoch_length_s must be positive")
         if self.quarantine_s < 0 or self.quarantine_s > MAX_QUARANTINE_EPOCHS * self.epoch_length_s:
             raise ValueError("quarantine_s must be in 0..64 epochs")
-        if self.max_gap_s is not None and self.quarantine_s < self.max_gap_s:
+        if self.max_gap_s is not None and self.quarantine_s < self.max_gap_s + 2 * self.max_skew_s:
             raise ValueError(
                 f"quarantine_s {self.quarantine_s} is below the longest gap between draws "
-                f"{self.max_gap_s}: an item could reach a new lane while its old holder still has it"
+                f"{self.max_gap_s} plus twice the skew: an item could reach a new lane "
+                "while its old holder still has it"
             )
+        if self.max_skew_s < 0:
+            raise ValueError("max_skew_s must be >= 0")
         if not 1 <= self.window_epochs <= MAX_WINDOW_EPOCHS:
             raise ValueError(f"window_epochs must be in 1..{MAX_WINDOW_EPOCHS}")
         floor = self.mixing_floor(pool_size)

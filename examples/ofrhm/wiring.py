@@ -75,6 +75,7 @@ def build_vip_pool(vip_cfg, entropy_provider, pool_cls=VIPPool) -> VIPPool:
             window_epochs=vip_cfg.drift_window_epochs,
             leased=leased,
             max_mutation_gap_s=max_mutation_gap_s(vip_cfg),
+            max_clock_skew_s=vip_cfg.max_clock_skew_s,
         )
         who = "leased lane" if leased else f"replica {vip_cfg.replica_id}"
         logger.info(f"S2 coordination: drifting lanes, {who} of {vip_cfg.fleet_size}, quarantine {quarantine:.1f} s")

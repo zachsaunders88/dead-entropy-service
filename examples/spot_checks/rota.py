@@ -81,6 +81,7 @@ def build_member(
         epoch_length_s=epoch_length_s,
         quarantine_s=quarantine_s(interval_s, jitter_s, max_skew_s),
         max_gap_s=max_gap_s(interval_s, jitter_s),
+        max_skew_s=max_skew_s,
     )
     leased = member_index is None
     pool = _Pool(

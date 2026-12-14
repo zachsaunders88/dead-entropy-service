@@ -180,6 +180,40 @@ def test_safe_until_needs_no_dead_call():
     assert pool.safe_until(holder) == deadline
 
 
+def test_withdrawal_deadline_allows_for_clock_skew():
+    # Old owner's clock runs skew behind true time, the new owner's skew ahead.
+    # The old owner has to be off the item (true time) before the new owner can
+    # admit it (true time). Without the 2 * skew term they overlap by 2 * skew.
+    skew, L, Q = 0.5, 1.0, 3.0
+    schedule = HMACKeySchedule(SECRET)
+
+    def member(r, s):
+        pool = CoordinatedPool(_items(254), 2, provider=_KeyProvider(schedule, seed=r), member_id=str(r), scope=SCOPE)
+        pool.configure(CoordinationParams(2, L, Q, swaps_per_epoch=20, max_skew_s=s))
+        return pool
+
+    def overlap(s):
+        old, new, holder = member(0, s), member(1, s), _holder(0)
+        for e in range(1000, 3000):
+            item = old.draw(holder, e * L + 0.3)
+            if old.lanes.lane_of(e + 1)[item] == 1:
+                break
+        else:
+            pytest.fail("no item left lane 0")
+        withdrawn_true = old.safe_until(holder) + skew
+        admit_local = (e + 1) * L + Q
+        lane, quarantined = new.lane_candidates(admit_local)
+        assert item in lane and item not in quarantined
+        _, quarantined = new.lane_candidates(admit_local - 0.01)
+        assert item in quarantined
+        return withdrawn_true - (admit_local - skew)
+
+    assert overlap(skew) <= 0
+    assert overlap(0.0) == pytest.approx(2 * skew)
+    with pytest.raises(ValueError):
+        member(0, -0.1)
+
+
 def test_lane_change_needs_every_holder_withdrawn():
     pool = CoordinatedPool(_items(60), provider=_KeyProvider(HMACKeySchedule(SECRET), 0), scope=SCOPE)
     pool.configure(CoordinationParams(4, 1.0, 1.5), leased=True)

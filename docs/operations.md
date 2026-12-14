@@ -94,7 +94,7 @@ A program that embeds the service can keep the table elsewhere with `create_app(
 
 ## Sizing a scope
 
-The lane parameters follow from the pool size, the number of members and the holders' schedule. `quarantine_s(interval_s, jitter_s, max_skew_s)` gives the smallest safe quarantine for a schedule, and `dead check-config` checks a set of parameters against a pool:
+The lane parameters follow from the pool size, the number of members and the holders' schedule. `quarantine_s(interval_s, jitter_s, max_skew_s)` gives the smallest safe quarantine for a schedule; pass the same skew as `CoordinationParams(max_skew_s=...)`, which brings withdrawal forward by twice it. `dead check-config` checks a set of parameters against a pool:
 
 ```sh
 dead check-config --items 60 --lanes 3 --epoch-length 30 --quarantine 41 --max-gap 40

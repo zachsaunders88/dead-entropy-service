@@ -233,6 +233,11 @@ class CoordinatedPool:
         owner then waits out the quarantine. If it has already left, at epoch
         d, the deadline is d's start plus the quarantine. Anything that cannot
         be established from cached keys is treated as already unsafe.
+
+        The new owner admits the item by its own clock, so the deadline comes
+        forward by twice params.max_skew_s: with this clock behind true time
+        and the new owner's ahead, the two readings of e + Q differ by up to
+        2 * skew.
         """
         item = holder.item
         if self.lanes is None or item is None:
@@ -242,7 +247,7 @@ class CoordinatedPool:
         known = self.lanes.latest_epoch()
         if known is None:
             return float("-inf")
-        L, Q = self.epoch_length_s, self.quarantine_s
+        L, Q = self.epoch_length_s, self.quarantine_s - 2 * self.params.max_skew_s
         try:
             if self.lanes.lane_of(known, fetch=False)[item] == self.lane_index:
                 return (known + 1) * L + Q
