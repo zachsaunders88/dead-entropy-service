@@ -7,8 +7,8 @@ authors:
     given-names: Zachary
     affiliation: University of Auckland
 version: 0.1.1
-doi: 10.5281/zenodo.24862224
-date-released: 2026-12-06
+doi: 10.5281/zenodo.24862223
+date-released: 2026-12-17
 license: Apache-2.0
 repository-code: "https://github.com/zachsaunders88/dead-entropy-service"
 abstract: "Coordinated, unpredictable randomness for replicated systems."

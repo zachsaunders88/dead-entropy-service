@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.1.1 (unreleased)
+## 0.1.1 (2026-12-17)
 
-- Withdrawal allows for clock skew. `CoordinationParams.max_skew_s` (default 0) brings `safe_until` forward by twice the skew, so two members whose clocks are offset in opposite directions no longer hold one item at once after a slow scheduler step. This removes the known limitation of 0.1.0 for members that set it. With `max_gap_s` given, a quarantine below the gap plus twice the skew is refused. `dead sim` runs every member on one clock and leaves the skew at 0.
+- Withdrawal allows for clock skew. `CoordinationParams.max_skew_s` (default 0) brings `safe_until` forward by twice the skew, so two members whose clocks are offset in opposite directions do not hold one item at once after a slow scheduler step. This removes the known limitation of 0.1.0 for members that set it. With `max_gap_s` given, a quarantine below the gap plus twice the skew is refused. `dead sim` runs every member on one clock and leaves the skew at 0.
 
 ## 0.1.0 (2026-12-06)
 
